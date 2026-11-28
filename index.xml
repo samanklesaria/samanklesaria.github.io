@@ -10,7 +10,176 @@
 <atom:link href="https://samanklesaria.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Dabbling in Data Science</description>
 <generator>quarto-1.8.27</generator>
-<lastBuildDate>Tue, 03 Nov 2026 06:00:00 GMT</lastBuildDate>
+<lastBuildDate>Sat, 28 Nov 2026 06:00:00 GMT</lastBuildDate>
+<item>
+  <title>Off-the-Shelf Entity Matching</title>
+  <link>https://samanklesaria.github.io/posts/entities/matching.html</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p>Say two tables describe the same products, papers or restaurants, with different columns, different spelling and no shared key. The classic recipe to find matching entries between the two tables is a blocking pass, a bag of string similarity features, and a classifier trained on labelled pairs. Most of that is avoidable. Embed each row with a general-purpose sentence model, index one table in a KD-tree, and ask each row of the other table for its nearest neighbour. One number — how far is close enough — is all you need to learn.</p>
+<section id="rows-as-text" class="level2">
+<h2 class="anchored" data-anchor-id="rows-as-text">Rows as text</h2>
+<p>Every field is lowercased and stripped, the row is serialized as JSON, and the whole string goes through the embedding model. Nothing is told which field is a name and which is a price; the model has seen enough product listings to work that out.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">pl.struct(fields).struct.json_encode().map_batches(embed, ...)</span></code></pre></div></div>
+<p>I’m using the 256-dim Matryoshka representation from <code>embeddinggemma-300m</code> here. Because every vector is unit length, cosine similarity and Euclidean distance carry the same information:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5C%7Ca%20-%20b%5C%7C_2%20=%20%5Csqrt%7B2%5C,(1%20-%20a%20%5Ccdot%20b)%7D"></p>
+<p>which matters only because KD-trees want a metric, not a dot product:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> dist_unit_norm():</span>
+<span id="cb2-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> ((<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>).arr.dot(pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding_right"</span>)))<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span></span></code></pre></div></div>
+<p>So distances live in <img src="https://latex.codecogs.com/png.latex?%5B0,%202%5D">, and the whole model is a cut point on that interval.</p>
+</section>
+<section id="training-is-a-quantile" class="level2">
+<h2 class="anchored" data-anchor-id="training-is-a-quantile">Training is a quantile</h2>
+<p>The labelled pairs are only used to answer one question: how far apart are two rows that <em>are</em> the same thing? Take the distance of every known match and keep the 99th percentile. Any threshold at least that large retains 99% of matches.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> train(pairs, a, b):</span>
+<span id="cb3-2">    d <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (pairs.lazy().join(a.lazy(), left_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>, right_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>)</span>
+<span id="cb3-3">              .join(b.lazy(), left_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>, right_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>))</span>
+<span id="cb3-4">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> d.select(dist_unit_norm()).quantile(RECALL).collect().item()</span></code></pre></div></div>
+<p>That is the entire fit: one scalar, no optimizer, no held-out tuning loop.</p>
+</section>
+<section id="prediction-is-one-kd-tree-query" class="level2">
+<h2 class="anchored" data-anchor-id="prediction-is-one-kd-tree-query">Prediction is one KD-tree query</h2>
+<p>These datasets are one-to-one — a row in A has at most one partner in B — so there is nothing to score and rank. The nearest neighbour is the only candidate, and the threshold decides whether to take it. <code>KDTree.query</code> does both jobs in one call: <code>distance_upper_bound</code> makes a too-far neighbour come back as index <code>len(b)</code>, which is the “no match” answer.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> predict(thresh, a, b):</span>
+<span id="cb4-2">    dist, best <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> KDTree(b[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>].to_numpy()).query(</span>
+<span id="cb4-3">        a[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>].to_numpy(), distance_upper_bound<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>thresh)</span>
+<span id="cb4-4">    keep <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> best <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> b.height</span>
+<span id="cb4-5">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> pl.DataFrame({<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>: a[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>].to_numpy()[keep],</span>
+<span id="cb4-6">                         <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>: b[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>].to_numpy()[best[keep]]})</span></code></pre></div></div>
+<p>There’s blocking stage because this <em>is</em> the blocking stage. The structure that a blocker is normally built to exploit — most pairs are obviously unrelated — is already the thing a spatial index gives away for free.</p>
+</section>
+<section id="does-it-work" class="level2">
+<h2 class="anchored" data-anchor-id="does-it-work">Does it work?</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>dataset</th>
+<th>threshold</th>
+<th>recall</th>
+<th>precision</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>restaurants1</td>
+<td>0.57</td>
+<td>1.00</td>
+<td>1.00</td>
+</tr>
+<tr class="even">
+<td>DBLP-ACM</td>
+<td>0.54</td>
+<td>0.99</td>
+<td>0.99</td>
+</tr>
+<tr class="odd">
+<td>Abt-Buy</td>
+<td>0.80</td>
+<td>0.92</td>
+<td>0.94</td>
+</tr>
+</tbody>
+</table>
+<p>Competitive with trained pair classifiers! Two plots explain why so little machinery suffices.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://samanklesaria.github.io/posts/entities/fig_nn_separation.png" class="img-fluid figure-img"></p>
+<figcaption>Nearest-neighbour distances, split by whether the nearest row is the true match</figcaption>
+</figure>
+</div>
+<p>For each row of A, the distance to its nearest row in B, split by whether that row is the true match. The two datasets fail in opposite ways. DBLP-ACM has no ranking errors at all: every matched row finds its partner, and the orange group is the 81 rows with no partner in B, where refusing is the right answer and the threshold alone decides. Abt-Buy has no unmatched rows, so all 15 in its orange group are rows that lost to a wrong listing — shared boilerplate (“Sony”, “black”, “with remote”) pulling unrelated products together.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://samanklesaria.github.io/Users/sam/Desktop/entity_matching/fig_nn_threshold.png" class="img-fluid figure-img"></p>
+<figcaption>Precision and recall as the threshold varies</figcaption>
+</figure>
+</div>
+<p>Sweeping the threshold shows how little rides on it. Both datasets have a wide plateau where precision and recall are near their maximum, and the 99th-percentile pick lands inside it.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <guid>https://samanklesaria.github.io/posts/entities/matching.html</guid>
+  <pubDate>Sat, 28 Nov 2026 06:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Mapping Process Bottlenecks</title>
   <link>https://samanklesaria.github.io/posts/survival_map/survival_maps.html</link>
@@ -9988,68 +10157,6 @@ font-style: inherit;">end</span></span></code></pre></div></div>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/bayesian_sample_size/notebook.html</guid>
   <pubDate>Fri, 15 Aug 2025 05:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>An Opinionated Tooling Guide</title>
-  <link>https://samanklesaria.github.io/posts/tooling_guide.html</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p><strong>Statistics and Data Analysis:</strong> Overall: use R. It has the largest ecosystem of statistical packages.</p>
-<ul>
-<li>For Bayesian modeling, Stan has bindings for everything, but it’s easiest to use from R, and the rest of the toolkit <em>(brms, loo, bayesplot, etc)</em> doesn’t have an equivalents outside of R. Turing.jl and PyMC3 are substantially slower, and Numpyro is less mature (although it can be faster on a GPU).</li>
-<li>For DiD studies, R has <code>did</code> and Python has <code>diffindiff</code> and <code>moderndid</code>, but Julia doesn’t have anything comparable.</li>
-<li>For TMLE, R has the <code>tlverse</code> and <code>ltmle</code>. Python and Julia don’t have anything close.</li>
-<li>For visualization, R has ggplot2 and ggpairs, Julia has AlgebraOfGraphics and Python has Seaborn and Plotnine. They’re all about as good as each other.</li>
-<li>The data manipulation, R has the tidyverse, Python has polars and Julia has Dataframes.jl. I actually find DataFrames.jl to be the nicest of the bunch (with DataFramesMeta). Polars makes you learn a whole separate DSL instead of using the base language, and much of the Python ecosystem uses Pandas, so you constantly have to convert back and forth. Pandas itself its a nonstarter - generally slow, verbose, and hard to use.</li>
-<li>For geographic queries, R’s <em>sf</em>&nbsp;and Julia’s <em>GeoStats</em>&nbsp;are lovely. Python’s <em>GeoPandas</em>, being based on Pandas, is much more annoying to use.</li>
-<li>For frequentist statistics, Python’s <em>statsmodels</em> and Julia’s <em>GLMs, CovarianceMatrices.jl, MixedModels</em> and <em>Survival</em> packages give you much of base R and the <em>lmer, sandwich</em> and <em>survival</em> packages.</li>
-<li>For Gaussian Process modeling, Python’s <em>GPytorch</em> is far faster and more feature-complete than anything else. Julia’s <em>AbstractGPs</em> has a nicer interface and is easier to extend, but it’s slower and lacks the approximate inference algorithms necessary for large datasets.</li>
-</ul>
-<p><strong>Neural Nets</strong></p>
-<ul>
-<li>There’s a plethora of SAAS companies that promise easier experiment tracking. But in my experience, the easiest option is just to use git worktrees. Each experiment should live in a separate branch with a README documenting exactly what’s being tested. This makes it easy to fork and cherry-pick pieces of different experiments.</li>
-<li>For training, use Jax with equinox.</li>
-<li>For visualization, use Tensorboard.</li>
-</ul>
-<p><strong>Other Programming</strong></p>
-<ul>
-<li>Use Julia for anything numerical.</li>
-<li>Use Python with the <code>fire</code> package, the <code>pytest-watch</code> test runner and the <code>uv</code> package manager for scripting.</li>
-<li>Use awk for text processing and jq for JSON processing</li>
-<li>Use Rust if efficiency matters.</li>
-<li>Otherwise, use Haskell with <code>ghcid</code>.</li>
-</ul>
-<p><strong>Notebooks:</strong> I currently use Pluto for Julia, Marimo for Python, and RStudio (with qmd files) for R. LLMs work best on Markdown variants rather than structured notebook formats, which is fine for Marimo and R, but makes Pluto ackward. Currently, I use a hacked together version of <code>jupytext</code> for Pluto that syncs an associated qmd file with each Pluto notebook.</p>
-<p><strong>Static Site Generation</strong> Use Quarto. Compared to Jekyll, niceties like latex math, computational notebooks and bibliography management are built in.</p>
-<p><strong>Editors</strong></p>
-<ul>
-<li>Kakoune is lightweight and but has full lsp support. On linux, it’s my perferred editor. But it assumes that window management functionality will be handled by your window manager, which isn’t really a thing on other platforms.</li>
-<li>On a Mac, I use Zed.</li>
-</ul>
-<p><strong>LLMs</strong> Claude Code deserves all the hype it gets. Nothing else comes close.</p>
-<p><strong>Other</strong></p>
-<ul>
-<li>Fzf makes looking at file trees and ressurecting previous shell commands much easier.</li>
-<li>As much as it pains me to recommend an electron app, Typora is the best word processor I’ve ever used.</li>
-<li>Use Xmonad on linux</li>
-<li>Zulip is much nicer than Slack.</li>
-<li>I write down everything I might want to remember later in Anki. It’s effectively a notes app for me.<br>
-</li>
-<li>Zotero has remained fast for me despite adding gigabytes of papers to its library.</li>
-<li>Pixi is great for projects with dependencies in more than one language.</li>
-</ul>
-
-
-
- ]]></description>
-  <category>tools</category>
-  <guid>https://samanklesaria.github.io/posts/tooling_guide.html</guid>
-  <pubDate>Sun, 01 Jun 2025 05:00:00 GMT</pubDate>
-  <media:content url="https://upload.wikimedia.org/wikipedia/commons/4/44/Drawing_Tools_Flat_Icon_Vector.svg" medium="image" type="image/svg+xml"/>
 </item>
 </channel>
 </rss>
