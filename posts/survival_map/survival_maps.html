@@ -286,7 +286,7 @@ E[T | D=i, T \leq \tau] &amp;= \tau - \frac{1}{P(D=i, T\le\tau)} \int_0^\tau F_i
 <p><span class="math display">\[\tilde\theta_m = n\hat\theta - (n-1)\hat\theta_{(-m)},\]</span></p>
 <p>where <span class="math inline">\(\hat\theta\)</span> is whichever functional I care about — restricted mean, branch probability, conditional timing — and <span class="math inline">\(\hat\theta_{(-m)}\)</span> is the same functional refit with observation <span class="math inline">\(m\)</span> deleted. The pseudo-values average back to <span class="math inline">\(\hat\theta\)</span> by construction, and the remarkable part is that they behave, to first order, like uncensored observations of the quantity. A censored row still gets a number, and that number carries the information the row actually contributed to the curve.</p>
 <p>Once each applicant has a plain number attached to it, the conditional model is just a regression. I ran OLS of the pseudo-values on language, age, log requested capacity and region, and then standardized: multiply the coefficients by the covariate means of the <em>target</em> population rather than the fitted one.</p>
-<p>For the standard errors, OLS’s usual <span class="math inline">\(\sigma^2(X'X)^{-1}\)</span> is wrong twice over. Pseudo-values are badly heteroskedastic by construction — a branch indicator’s residual variance tracks <span class="math inline">\(p(1-p)\)</span>, and a restricted mean’s grows with the follow-up left — and they aren’t independent across subjects, being leave-one-out perturbations of one shared fit. Andersen and Perme handle this by fitting a GEE with an independence working correlation, which with one time point per subject is exactly <code>lm</code> plus a robust sandwich. I used HC1 clustered on applicant id: an applicant can loop through a state a couple dozen times, and summing the meat over rows instead of over applicants would drop the within-applicant cross terms and understate every interval. Jacobsen and Martinussen (2016) point out that this sandwich slightly <em>over</em>estimates the asymptotic variance, since the second-order dependence among pseudo-values reads as extra noise; there’s a correction term, and I decided it wasn’t worth the code.</p>
+<p>For the standard errors, OLS’s usual <span class="math inline">\(\sigma^2(X'X)^{-1}\)</span> is wrong twice over. Pseudo-values are badly heteroskedastic by construction — a branch indicator’s residual variance tracks <span class="math inline">\(p(1-p)\)</span>, and a restricted mean’s grows with the follow-up left — and they aren’t independent across subjects, being leave-one-out perturbations of one shared fit. I used HC1 clustered on applicant id. Jacobsen and Martinussen (2016) point out that this sandwich slightly <em>over</em>estimates the asymptotic variance, since the second-order dependence among pseudo-values reads as extra noise; there’s a correction term, but I decided it wasn’t worth the code.</p>
 </section>
 <section id="occupancy-pseudo-values" class="level2">
 <h2 class="anchored" data-anchor-id="occupancy-pseudo-values">Occupancy Pseudo-Values</h2>
@@ -299,7 +299,7 @@ E[T | D=i, T \leq \tau] &amp;= \tau - \frac{1}{P(D=i, T\le\tau)} \int_0^\tau F_i
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>occupancy <span class="ot">&lt;-</span> <span class="fu">mean</span>(o)</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>se        <span class="ot">&lt;-</span> <span class="fu">sd</span>(o) <span class="sc">/</span> <span class="fu">sqrt</span>(n)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>That’s the estimator and its standard error, in six lines, with no delta method and no covariance term anywhere. It isn’t a shortcut: summing to the application <em>before</em> squaring is precisely the grouped jackknife, so the within-application cross terms are inside <span class="math inline">\(o_i^2\)</span> for free, and the result is identical to the cluster-robust delta method applied to the visit-rate-times-sojourn factorization. An applicant who lingers once and tends to linger again on the way back widens the interval, as it should. The point estimate comes out right too, since the pseudo-values average to the restricted mean and there are <span class="math inline">\(K_i\)</span> of them for applicant <span class="math inline">\(i\)</span>.</p>
+<p>That’s the estimator and its standard error, in six lines, with no delta method and no covariance term anywhere. The point estimate comes out right too, since the pseudo-values average to the restricted mean and there are <span class="math inline">\(K_i\)</span> of them for applicant <span class="math inline">\(i\)</span>.</p>
 <p>The nice consequence is that occupancy stops being special. It’s one number per application on the application’s own unit, so the covariate model is the same ordinary regression as everything else — and covariates that make an application come back more often and covariates that make each stay longer are both already inside <span class="math inline">\(o_i\)</span>, so the visit rate needs no separate model.</p>
 </section>
 <section id="handling-missingness" class="level2">
@@ -310,6 +310,44 @@ E[T | D=i, T \leq \tau] &amp;= \tau - \frac{1}{P(D=i, T\le\tau)} \int_0^\tau F_i
 \]</span></p>
 <p>One subtlety I nearly missed: I ran <code>mice</code> separately for the two populations. The certification applicants are the rows the regressions are fitted on, and they carry process data; the license applicants have no event log at all and enter only through the covariate mean I average the fitted values over. Imputing them together would have filled a systematically missing column in one population from the other, and then conditioned on the result.</p>
 <p><img src="plots/pseudo_graph.png" class="img-fluid" style="width:100.0%"></p>
+</section>
+<section id="did-the-intervention-help" class="level2">
+<h2 class="anchored" data-anchor-id="did-the-intervention-help">Did the Intervention Help?</h2>
+<p>The last thing I wanted from the map was not a description but a comparison. Suppose that halfway through the study window, someone tries to unclog one of these states — in my made-up data, a randomly chosen half of the certification applicants get something meant to move them out of <code>changes requested for personnel info</code> faster. The natural question is what that bought, and the natural estimator is difference-in-differences: subtract the before-after change in the untreated arm from the before-after change in the treated one, so that whatever else happened to everybody over those months differences away.</p>
+<p>The obstacle is the same one as always. The outcome I care about is the restricted mean sojourn in that state, and no difference-in-differences estimator I know of takes a censored quantity as a response. <code>DRDID</code> wants a number per unit per period.</p>
+<p>But I already have a machine for turning censored quantities into numbers. The pseudo-values are the whole trick a second time: replace each censored sojourn by its jackknife contribution to the restricted mean, and the response becomes an ordinary column that an off-the-shelf estimator will happily accept, with no knowledge on its part that the column came out of a Kaplan-Meier.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>km <span class="ot">&lt;-</span> <span class="fu">survfit</span>(<span class="fu">Surv</span>(dt, left) <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> d[i, ])</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>d<span class="sc">$</span>pv[i] <span class="ot">&lt;-</span> <span class="fu">as.numeric</span>(<span class="fu">pseudo</span>(km, <span class="at">times =</span> TAU, <span class="at">type =</span> <span class="st">"rmst"</span>))</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">drdid</span>(<span class="at">yname =</span> <span class="st">"pv"</span>, <span class="at">tname =</span> <span class="st">"post"</span>, <span class="at">idname =</span> <span class="st">"id"</span>, <span class="at">dname =</span> <span class="st">"treated"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>             <span class="at">xformla =</span> FORM, <span class="at">data =</span> du, <span class="at">panel =</span> <span class="cn">FALSE</span>, <span class="at">estMethod =</span> <span class="st">"imp"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>I used the doubly robust version (Sant’Anna and Zhao, 2020), which is consistent if <em>either</em> the propensity score for treatment or the outcome regression for the change is correctly specified. Here assignment is a coin flip, so the propensity side is right by construction and the regression is only buying precision — but I wrote it as though neither were known, since on data I didn’t simulate myself, neither is.</p>
+<p>A few details turned out to matter more than I expected:</p>
+<p>I fit the pseudo-values <strong>within period</strong> rather than once over the pooled visits. Censoring here is administrative — the window simply closes mid-sojourn — so a visit that starts in the second half of the study is censored far more often than one that starts in the first. Pseudo-values want censoring independent of the covariates they’re later regressed on, and <code>post</code> is one of those covariates. Stratifying buys that.</p>
+<p>I also had to decide what a unit is. An applicant can bounce into the bottleneck half a dozen times, and handing <code>DRDID</code> one row per visit would tell it that six visits are six independent units — which is how a clustered standard error quietly goes missing. So I averaged each applicant’s visits within each period first. The estimand moves with the unit: this is days per visit averaged over <em>applicants</em>, not over visits. A handful of people are sitting in the state on both sides of the intervention date and so show up in both periods. And because the covariates still have holes in them, the whole thing runs once per <code>mice</code> imputation and combines by Rubin’s rules, exactly as before.</p>
+<p>On my fabricated data, with <span class="math inline">\(\tau = 30\)</span> days and 1,429 visits to the state (866 of them after the intervention date, 170 still open when the window closed), this comes out as an ATT of <strong>-14.76 days (SD 0.71), 95% CI [-16.16, -13.37]</strong>. The raw 2x2 it’s adjusting is about as stark as a 2x2 gets:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th>before</th>
+<th>after</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>control</td>
+<td>27.0</td>
+<td>27.0</td>
+</tr>
+<tr class="even">
+<td>treated</td>
+<td>26.3</td>
+<td>11.6</td>
+</tr>
+</tbody>
+</table>
+<p>The pleasant part is how little of the pipeline this section actually needed: one jackknife, one join, and a package that has no idea it’s doing survival analysis.</p>
 
 
 </section>
