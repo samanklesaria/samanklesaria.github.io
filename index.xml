@@ -10,7 +10,903 @@
 <atom:link href="https://samanklesaria.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Dabbling in Data Science</description>
 <generator>quarto-1.8.27</generator>
-<lastBuildDate>Sat, 28 Nov 2026 06:00:00 GMT</lastBuildDate>
+<lastBuildDate>Mon, 07 Dec 2026 06:00:00 GMT</lastBuildDate>
+<item>
+  <title>Entity matching, part two: a model behind the threshold</title>
+  <link>https://samanklesaria.github.io/posts/generative_matching/matching.html</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><a href="../entities/matching.html">Last time</a> the entire matcher was a cut point on a distance. Embed each row with an off-the-shelf sentence model, index one table in a KD-tree, ask each row of the other table for its nearest neighbour, and accept it if it is closer than the 99th percentile of training match distances. One learned scalar, 0.99 precision and recall on DBLP-ACM.</p>
+<p>What that gives you is a decision. What it cannot give you is a probability, and the difference starts to matter as soon as the matched table is not the final answer.</p>
+<p>It usually isn’t. The matched table is an input to something else. You join one source to another to borrow its columns, and then regress an outcome on covariates that only exist on the other side of a link you are not certain about. You link a list to itself to deduplicate, and every count computed afterwards inherits whatever the deduplication got wrong. You link two lists to count what is in neither, which is where this series ends up. In all three the quantity you report is a function of the linkage, so its uncertainty is a function of the linkage’s uncertainty.</p>
+<p>A threshold has none to offer. Every accepted pair is equally certain and every rejected one equally impossible, so the error bar on whatever comes next is silently conditioned on a linkage that is simply asserted. That is not a small omission: a regression on borrowed covariates reports standard errors as if the join were known, when some of its rows are matched to the wrong record. Replace the cut point with a model that emits <img src="https://latex.codecogs.com/png.latex?P(%5Ctext%7Bmatch%7D%20%5Cmid%20%5Ctext%7Bpair%7D)"> and the uncertainty becomes something you can propagate instead of something you assume away. The last post in this series does that for one estimand; this one builds the model.</p>
+<p>It is the same basic trick: one scalar, the distance between two embedded rows. The only thing that changes is what sits on top of it — two class-conditional densities and a prior, in place of a threshold.</p>
+<section id="what-carries-over" class="level2">
+<h2 class="anchored" data-anchor-id="what-carries-over">What carries over</h2>
+<p>Unchanged from last time: serialize each row’s fields to JSON, embed with <code>embeddinggemma-300m</code>, keep the first 256 dimensions, normalize to unit length.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> dist_unit_norm():</span>
+<span id="cb1-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> ((<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>).arr.dot(pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding_right"</span>)))<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span></span></code></pre></div></div>
+<p>That distance is still the only feature. Everything below is about what to do with it.</p>
+</section>
+<section id="blocking-same-tree-a-different-question" class="level2">
+<h2 class="anchored" data-anchor-id="blocking-same-tree-a-different-question">Blocking: same tree, a different question</h2>
+<p>Last time the KD-tree was asked for one nearest neighbour per row, because with a threshold there is nothing to rank — the nearest row is the only candidate, and the cut point either takes it or doesn’t.</p>
+<p>A model needs something to score. So the same tree is asked a different question: not “who is nearest” but “who is within the radius”, which is <code>query_ball_tree</code> instead of <code>query</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> candidates(params, a, b):</span>
+<span id="cb2-2">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Blocked candidate pairs with their embedding distances."""</span></span>
+<span id="cb2-3">    assoc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> KDTree(a[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>].to_numpy()).query_ball_tree(</span>
+<span id="cb2-4">        KDTree(b[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"embedding"</span>].to_numpy()), r<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dist_thresh"</span>])</span>
+<span id="cb2-5">    cand <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (pl.DataFrame({<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>: assoc})</span>
+<span id="cb2-6">              .with_row_index(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>)</span>
+<span id="cb2-7">              .explode(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>)</span>
+<span id="cb2-8">              .drop_nulls())</span>
+<span id="cb2-9">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> (cand.with_columns(pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>).cast(pl.Int64))</span>
+<span id="cb2-10">                .join(a, left_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>, right_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>)</span>
+<span id="cb2-11">                .join(b, left_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>, right_on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"id"</span>)</span>
+<span id="cb2-12">                .select(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>, dist<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>dist_unit_norm()))</span></code></pre></div></div>
+<p>The radius is the same 99th percentile as before, demoted from decision rule to blocking radius:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">RECALL <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.99</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># share of matches the blocker is tuned to keep</span></span>
+<span id="cb3-2"></span>
+<span id="cb3-3">dist_thresh <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> match.select(dist_unit_norm()).quantile(RECALL).collect().item()</span></code></pre></div></div>
+<p>Ask for 99% recall, get a radius. Measured blocker recall on held-out data comes out at 0.955, 0.989 and 0.977 on the three datasets below, so the constant means roughly what it says. Note that this makes the blocker part of the model rather than a preprocessing step, which is a complication that will be paid for twice over in the next two sections.</p>
+</section>
+<section id="naive-bayes-on-the-distance" class="level2">
+<h2 class="anchored" data-anchor-id="naive-bayes-on-the-distance">Naive Bayes on the distance</h2>
+<p>One feature, two class-conditional densities, a prior:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> prob_match_given_candidate_dist(dist, params, prior_logit):</span>
+<span id="cb4-2">    t <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dist_thresh"</span>]</span>
+<span id="cb4-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> expit(logpdf(dist, params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match"</span>], t)</span>
+<span id="cb4-4">                 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> logpdf(dist, params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch"</span>], t)</span>
+<span id="cb4-5">                 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> prior_logit)</span></code></pre></div></div>
+<p>That is the entire model. <code>logpdf</code> is a gamma density, renormalized over the range the blocker actually admits:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> logpdf(dist, fit, thresh):</span>
+<span id="cb5-2">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Log-density over the blocked range [0, thresh]."""</span></span>
+<span id="cb5-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> fit.logpdf(dist) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> np.log(fit.cdf(thresh))</span></code></pre></div></div>
+<p><code>fit</code> is a frozen <code>scipy.stats.gamma</code>; the second term is there for a reason <em>The densities are fit to censored samples</em> gives below. Fitting the two of them is the only place labels are used. Score the training tables through the same blocker, tag each candidate with whether it is a true pair, and fit one gamma per group:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">cand <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> candidates({<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dist_thresh"</span>: dist_thresh}, a, b).join(</span>
+<span id="cb6-2">    pairs.with_columns(matched<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>pl.lit(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)),</span>
+<span id="cb6-3">    on<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>], how<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span></span>
+<span id="cb6-4">).with_columns(pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"matched"</span>).fill_null(<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>))</span>
+<span id="cb6-5"></span>
+<span id="cb6-6">fits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {m: fit_gamma(cand.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">filter</span>(pl.col(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"matched"</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> m)[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dist"</span>].to_numpy(),</span>
+<span id="cb6-7">                     dist_thresh) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> m <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)}</span></code></pre></div></div>
+<p>Note that the non-match group is drawn from <em>candidates</em>, not from the whole cross product. The blocker has already discarded the easy negatives, and the density the classifier needs is the one describing the hard ones it will actually be asked about.</p>
+<p><code>fit_gamma</code> is those two parameters by maximum a posteriori, optimized in log space so both stay positive without a constrained solver:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1">PRIOR_LOG_SHAPE, PRIOR_SD <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.log(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10.0</span>), <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span></span>
+<span id="cb7-2"></span>
+<span id="cb7-3"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> fit_gamma(dist, thresh):</span>
+<span id="cb7-4">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""MAP fit of a gamma to a sample censored at thresh.</span></span>
+<span id="cb7-5"></span>
+<span id="cb7-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">    Returns the frozen distribution and the Laplace posterior covariance</span></span>
+<span id="cb7-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">    of log (shape, scale).</span></span>
+<span id="cb7-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">    """</span></span>
+<span id="cb7-9">    <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> nlpost(log_params):</span>
+<span id="cb7-10">        shape, scale <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.exp(log_params)</span>
+<span id="cb7-11">        fit <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> gamma(shape, scale<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>scale)</span>
+<span id="cb7-12">        ll <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fit.logpdf(dist).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(dist) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> fit.logcdf(thresh)</span>
+<span id="cb7-13">        pen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ((log_params[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> PRIOR_LOG_SHAPE) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb7-14">               <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> (log_params.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> np.log(thresh)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> PRIOR_SD <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb7-15">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> pen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> ll</span>
+<span id="cb7-16"></span>
+<span id="cb7-17">    mean, var <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> dist.mean(), dist.var()</span>
+<span id="cb7-18">    start <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.log([mean <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> mean <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> var, var <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> mean])   <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># moment match, as a seed</span></span>
+<span id="cb7-19">    best <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> minimize(nlpost, start, method<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Nelder-Mead"</span>, options<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>...)</span>
+<span id="cb7-20">    shape, scale <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.exp(best.x)</span>
+<span id="cb7-21">    hess <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> approx_fprime(best.x, <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> u: approx_fprime(u, nlpost, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-4</span>), <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-4</span>)</span>
+<span id="cb7-22">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> gamma(shape, scale<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>scale), np.linalg.inv((hess <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> hess.T) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div></div>
+<p>Three things in there are not the textbook fit. The <code>logcdf</code> term in <code>ll</code> is the censoring correction, again <em>The densities are fit to censored samples</em>. The <code>hess</code> is the curvature of the negative log posterior at the mode, whose inverse is a Laplace covariance — the subject of a later section. And <code>pen</code> makes this a posterior rather than a likelihood: a weakly informative prior on the log shape and the log mean, carrying well under one observation’s worth of curvature, so it binds only where the likelihood alone has no mode — a group blocked down to a handful of points, which the easy datasets produce.</p>
+<p>Moment matching alone — <code>shape = mean**2 / var</code>, <code>scale = var / mean</code> — would be a one-liner and is good enough to start the search from, but it is not sufficient here, for the same reason.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://samanklesaria.github.io/posts/generative_matching/fig_densities.png" class="img-fluid figure-img"></p>
+<figcaption>Histograms of match and non-match candidate distances for DBLP-ACM and Abt-Buy, with fitted gamma densities and the blocking cutoff</figcaption>
+</figure>
+</div>
+<p><em>The whole model, twice. Two bumps and the region where they overlap is all there is. DBLP-ACM’s separate cleanly and it scores 0.982; Abt-Buy’s overlap and it scores 0.735. Note where the bumps sit: the fitted shapes run from 10 to 40, so both densities have their mode well away from the origin.</em></p>
+</section>
+<section id="one-row-one-partner" class="level2">
+<h2 class="anchored" data-anchor-id="one-row-one-partner">One row, one partner</h2>
+<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. A DBLP paper has at most one ACM counterpart, but two ACM rows can each clear 0.5 against it, and a per-pair threshold takes both. The constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
+<p>The cheap way to impose it is greedy: walk the candidates best first and take a pair only if neither of its rows is already spoken for.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> link(l, r, accept, source, k):</span>
+<span id="cb8-2">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Transitive greedy linkage over K lists."""</span></span>
+<span id="cb8-3">    clusters <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> DisjointSet(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(source)))</span>
+<span id="cb8-4">    lists_with_elt <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;&lt;</span> source).astype(np.int64)</span>
+<span id="cb8-5">    taken <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> []</span>
+<span id="cb8-6">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> i <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> np.flatnonzero(accept):</span>
+<span id="cb8-7">        x, y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> clusters[l[i]], clusters[r[i]]</span>
+<span id="cb8-8">        <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># If two clusters share a list, they can't be merged</span></span>
+<span id="cb8-9">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">not</span> lists_with_elt[x] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span> lists_with_elt[y]:</span>
+<span id="cb8-10">            clusters.merge(x, y)</span>
+<span id="cb8-11">            lists_with_elt[clusters[x]] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> lists_with_elt[x] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|</span> lists_with_elt[y]</span>
+<span id="cb8-12">            taken.append(i)</span>
+<span id="cb8-13">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.array(taken, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">int</span>)</span></code></pre></div></div>
+<p>It is written for <img src="https://latex.codecogs.com/png.latex?K"> lists rather than two: rows live in one global index, <code>source</code> says which list each came from, and a merge is refused when the two clusters already share a list. At <img src="https://latex.codecogs.com/png.latex?K%20=%202"> that reduces to “both rows still free”. We fix our sort order once to the point estimate.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1">cand <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> cand.with_columns(p<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>pl.Series(prob)).sort(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"p"</span>, descending<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb9-2">source <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.repeat([<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], [a.height, b.height])</span>
+<span id="cb9-3">taken <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> link(cand[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ltable_id"</span>].to_numpy(),</span>
+<span id="cb9-4">             cand[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rtable_id"</span>].to_numpy() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> a.height,</span>
+<span id="cb9-5">             cand[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"p"</span>].to_numpy() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> thresh, source, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb9-6">pred <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> cand[taken]</span></code></pre></div></div>
+<p>A candidate over the threshold whose rows a better pair already claimed is a predicted non-match, so the rates below are scored on <code>pred</code>, not on the threshold alone.</p>
+<section id="getting-the-probability-back" class="level3">
+<h3 class="anchored" data-anchor-id="getting-the-probability-back">Getting the probability back</h3>
+<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, which is all part three needs, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
+<p><img src="https://latex.codecogs.com/png.latex?q_i%20%5C;=%5C;%20P(%5Ctext%7Bpair%20%7D%20i%20%5Cin%20%5Ctext%7Blinkage%7D),"></p>
+<p>which is a perfectly well defined property of the model with the one-to-one rule attached. There’s two ways to get it.</p>
+<p><strong>Sample the linkage.</strong> <code>link</code> is already a sampler: draw <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Baccept%7D%20%5Csim%20%5Ctext%7BBernoulli%7D(p)">, run it, and count how often each candidate comes back in <code>taken</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1">hits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.zeros(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(p))</span>
+<span id="cb10-2"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(draws):</span>
+<span id="cb10-3">    hits[link(l, r, rng.random(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(p)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> p, source, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span></span>
+<span id="cb10-4">q <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> hits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> draws</span></code></pre></div></div>
+<p><strong>Mean field, in one pass.</strong> The sampler costs a few seconds and gives you noise; the structure it is averaging over is simple enough to write down. Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
+<p><img src="https://latex.codecogs.com/png.latex?q_i%20%5C;=%5C;%20p_i%20%5Ccdot%20P(l_i%20%5Ctext%7B%20free%7D)%20%5Ccdot%20P(r_i%20%5Ctext%7B%20free%7D),%0A%5Cqquad%20P(%5Ctext%7Brow%20free%7D)%20=%20%5Cprod_%7Bj%20%3C%20i,%5C%20j%20%5Cni%20%5Ctext%7Brow%7D%7D%20(1%20-%20q_j),"></p>
+<p>each row’s product being over the better pairs that already wanted it. Carry that per row and the whole thing is one sweep:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> marginals(l, r, p, n_rows):</span>
+<span id="cb11-2">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""Mean-field marginal P(pair is in the linkage), one pass, best first."""</span></span>
+<span id="cb11-3">    free <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.ones(n_rows)</span>
+<span id="cb11-4">    q <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.empty(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(p))</span>
+<span id="cb11-5">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> i, (li, ri) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">enumerate</span>(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(l, r)):</span>
+<span id="cb11-6">        q[i] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> p[i] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> free[li] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> free[ri]</span>
+<span id="cb11-7">        free[li] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> q[i]</span>
+<span id="cb11-8">        free[ri] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> q[i]</span>
+<span id="cb11-9">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> q</span></code></pre></div></div>
+<p>The approximation is treating “left row free” and “right row free” as independent, which they are not — a pair that failed leaves <em>both</em> its rows free at once.</p>
+</section>
+</section>
+<section id="results" class="level2">
+<h2 class="anchored" data-anchor-id="results">Results</h2>
+<p>Trained on the train split, evaluated on the test split, with greedy linkage applied. TPR and FPR are over the full cross product, so pairs the blocker never proposed count against the TPR. <code>block_*</code> scores the blocker alone, treating every candidate as a predicted match.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 40%">
+<col style="width: 19%">
+<col style="width: 7%">
+<col style="width: 5%">
+<col style="width: 13%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>dataset</th>
+<th>tables (test)</th>
+<th>TPR</th>
+<th>FPR</th>
+<th>block TPR</th>
+<th>block FPR</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Fodors-Zagats (restaurants)</td>
+<td>106 x 66</td>
+<td>0.955</td>
+<td>0</td>
+<td>0.955</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>DBLP-ACM (citations)</td>
+<td>522 x 458</td>
+<td>0.982</td>
+<td>0</td>
+<td>0.989</td>
+<td>4.6e-05</td>
+</tr>
+<tr class="odd">
+<td>Abt-Buy (products)</td>
+<td>216 x 218</td>
+<td>0.735</td>
+<td>0</td>
+<td>0.977</td>
+<td>1.0e-02</td>
+</tr>
+</tbody>
+</table>
+<p>Every false positive the per-pair threshold had was a duplicate claim: the one-to-one rule removes all of them, on all three datasets. It costs a little TPR on Abt-Buy, where blocks hold up to 8 candidates and the arbitration sometimes picks the wrong one.</p>
+<p>The ordering matches the literature, and the headline numbers are a shade under the threshold matcher from last time — on these datasets the extra machinery does not buy accuracy. What it buys is the probability column. Cost-wise, nothing has changed: no gradient ever flows. Embedding ~5000 rows takes about a minute on a laptop CPU, and everything after that is a KD-tree query and a two-parameter fit.</p>
+<p>The complete parameter set for DBLP-ACM:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1">{<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'match'</span>:   {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'shape'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20.681</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'scale'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.01316</span>},</span>
+<span id="cb12-2"> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'nomatch'</span>: {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'shape'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">11.275</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'scale'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.05915</span>},</span>
+<span id="cb12-3"> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'matches_per_left'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.850</span>,</span>
+<span id="cb12-4"> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">'dist_thresh'</span>: <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.529</span>}</span></code></pre></div></div>
+<p>Four fitted numbers, and the section after next asks how well the data pins them down.</p>
+</section>
+<section id="two-things-that-were-wrong-at-first" class="level2">
+<h2 class="anchored" data-anchor-id="two-things-that-were-wrong-at-first">Two things that were wrong at first</h2>
+<p>The naive version of this does not work, and the ways it fails are more interesting than the final numbers.</p>
+<section id="the-densities-are-fit-to-censored-samples" class="level3">
+<h3 class="anchored" data-anchor-id="the-densities-are-fit-to-censored-samples">The densities are fit to censored samples</h3>
+<p>Both gammas are fit to blocked candidates, so the sample is truncated at <code>dist_thresh</code> by construction. Matching raw moments reads that truncation as a real shape. Hence the second term of <code>ll</code> in <code>fit_gamma</code>,</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1">ll <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fit.logpdf(dist).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(dist) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> fit.logcdf(thresh)</span></code></pre></div></div>
+<p>which divides the likelihood by <img src="https://latex.codecogs.com/png.latex?F(%5Ctext%7Bthresh%7D)">, so the fit is judged as a density over the range the sample could actually have come from. Without it, the optimizer is being asked why so few points landed beyond the cutoff, and answers by shrinking the scale.</p>
+<p>The same correction is needed at scoring time, which is the <code>- np.log(fit.cdf(thresh))</code> in <code>logpdf</code> above: without it each density integrates to less than one over the blocked range, and the likelihood ratio carries a constant offset.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://samanklesaria.github.io/posts/generative_matching/fig_censoring.png" class="img-fluid figure-img"></p>
+<figcaption>Non-match candidate distances with moment-matched and truncated-MLE gamma fits, shown inside the block and extended past the cutoff</figcaption>
+</figure>
+</div>
+<p><em>Left: inside the observed window the moment fit peaks and turns over while the data is still climbing toward the cutoff. Right: the same two fits drawn past the cutoff. The truncated MLE says these pairs are the left tail of a distribution centred at 2.34, which is the honest reading — the blocker discarded everything to the right.</em></p>
+<p>For Abt-Buy this moved the non-match fit from shape 135 to shape 14.7 with an untruncated mean of 2.3 — far beyond the 0.799 cutoff. The in-block non-matches really are just the left tail of a much wider distribution, and moment matching had been misreading that tail as a narrow peak.</p>
+</section>
+<section id="the-prior-does-not-transfer-across-splits" class="level3">
+<h3 class="anchored" data-anchor-id="the-prior-does-not-transfer-across-splits">The prior does not transfer across splits</h3>
+<p>The likelihood ratio is evaluated only on candidates, so the prior that belongs next to it is conditioned on being a candidate too. Write <img src="https://latex.codecogs.com/png.latex?n_A,%20n_B"> for the table sizes, <img src="https://latex.codecogs.com/png.latex?M"> for the set of true matches with <img src="https://latex.codecogs.com/png.latex?m%20=%20%7CM%7C">, and <img src="https://latex.codecogs.com/png.latex?C"> for the candidate set the blocker proposes with <img src="https://latex.codecogs.com/png.latex?n_C%20=%20%7CC%7C">. Then</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cpi%20%5C;=%5C;%20P(%5Ctext%7Bmatch%7D%20%5Cmid%20%5Ctext%7Bcandidate%7D)%20%5C;=%5C;%20%5Cfrac%7B%7CM%20%5Ccap%20C%7C%7D%7Bn_C%7D%0A%5C;%5Capprox%5C;%20%5Cfrac%7B%5Crho%5C,%20m%7D%7Bn_C%7D,"></p>
+<p>since the blocker is tuned to retain a fraction <img src="https://latex.codecogs.com/png.latex?%5Crho"> of the matches. Of these, <img src="https://latex.codecogs.com/png.latex?%5Crho"> is the quantile the radius was set from and <img src="https://latex.codecogs.com/png.latex?n_C"> is just the number of candidate pairs that came back, so the only quantity that has to come from training is <img src="https://latex.codecogs.com/png.latex?m">, the number of matches in the tables being scored.</p>
+<p>The tempting move is to learn <img src="https://latex.codecogs.com/png.latex?%5Cpi"> itself: it is measured on exactly the population the classifier scores, and it is exactly right on the split it was measured on. But the point of training is to score tables you have not seen, and the realistic case is a right table <em>larger</em> than the one you trained on, carrying extra rows that match nothing. Those rows add candidates without adding matches, so <img src="https://latex.codecogs.com/png.latex?n_C"> grows while <img src="https://latex.codecogs.com/png.latex?m"> does not and <img src="https://latex.codecogs.com/png.latex?%5Cpi"> falls. A frozen <img src="https://latex.codecogs.com/png.latex?%5Cpi"> would claim the prevalence of the training tables no matter how much unmatched material the new ones bring.</p>
+<p>What survives that is the per-left-row match rate,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Clambda%20%5C;=%5C;%20%5Cfrac%7Bm%7D%7Bn_A%7D%20%5C;=%5C;%20%5Cfrac%7B1%7D%7Bn_A%7D%5Csum_%7Ba%20%5Cin%20A%7D%20%5Cdeg(a),"></p>
+<p>the mean degree of a left row in the bipartite match graph. It says how often a row on the left has a counterpart at all, which is a property of how the two sources overlap rather than of how much work the blocker was handed. Padding the right table with unmatched rows leaves it alone, and <img src="https://latex.codecogs.com/png.latex?n_C">, which does respond, is counted at scoring time instead of assumed.</p>
+<section id="the-resulting-prior" class="level4">
+<h4 class="anchored" data-anchor-id="the-resulting-prior">The resulting prior</h4>
+<p>Substituting <img src="https://latex.codecogs.com/png.latex?%5Chat%20m%20=%20%5Clambda%20n_A">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cboxed%7B%5C;%5Cpi%20%5C;=%5C;%20%5Cfrac%7B%5Crho%5C,%20%5Clambda%5C,%20n_A%7D%7Bn_C%7D%5C;%7D"></p>
+<p>with <img src="https://latex.codecogs.com/png.latex?%5Clambda"> from train, and <img src="https://latex.codecogs.com/png.latex?%5Crho">, <img src="https://latex.codecogs.com/png.latex?n_A">, <img src="https://latex.codecogs.com/png.latex?n_C"> all known for whatever tables are being scored. In code:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> block_prior_logit(params, a, b, n_cand):</span>
+<span id="cb14-2">    expected <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"matches_per_left"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> a.height <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> RECALL</span>
+<span id="cb14-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> logit(np.clip(expected <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> n_cand, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-9</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-9</span>))</span></code></pre></div></div>
+</section>
+</section>
+</section>
+<section id="how-well-determined-are-those-four-numbers" class="level2">
+<h2 class="anchored" data-anchor-id="how-well-determined-are-those-four-numbers">How well determined are those four numbers?</h2>
+<p>The model’s output is a probability, but the two densities producing it are fits, and the last line of <code>fit_gamma</code> above is the whole answer to how much they are worth. Writing <img src="https://latex.codecogs.com/png.latex?%5Ctheta%20=%20%5Clog(%5Ctext%7Bshape%7D,%20%5Ctext%7Bscale%7D)"> and <img src="https://latex.codecogs.com/png.latex?U(%5Ctheta)"> for the negative log posterior the fit already minimizes — the truncated likelihood plus the weak prior of two sections ago — the Laplace approximation is</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Ctheta%20%5Cmid%20%5Ctext%7Bdata%7D%20%5C;%5Capprox%5C;%20N%5C!%5Cbig(%5Chat%5Ctheta,%5C;%20H%5E%7B-1%7D%5Cbig),%0A%5Cqquad%20H%20=%20%5Cnabla%5E2%20U%5Cbig%7C_%7B%5Chat%5Ctheta%7D,"></p>
+<p>and the mode is already in hand.</p>
+<p>On DBLP-ACM’s train split:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 6%">
+<col style="width: 9%">
+<col style="width: 10%">
+<col style="width: 23%">
+<col style="width: 23%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>fit</th>
+<th><img src="https://latex.codecogs.com/png.latex?n"></th>
+<th>shape</th>
+<th>scale</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> shape</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> scale</th>
+<th>corr</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>match</td>
+<td>1761</td>
+<td>20.681</td>
+<td>0.01316</td>
+<td>0.034</td>
+<td>0.034</td>
+<td><img src="https://latex.codecogs.com/png.latex?-0.988"></td>
+</tr>
+<tr class="even">
+<td>non-match</td>
+<td>160</td>
+<td>11.275</td>
+<td>0.05915</td>
+<td>0.303</td>
+<td>0.516</td>
+<td><img src="https://latex.codecogs.com/png.latex?-0.991"></td>
+</tr>
+</tbody>
+</table>
+<p>Two things to read off it. The first is that the non-match fit is an order of magnitude vaguer than the match fit, and both reasons are the blocker’s doing: it leaves only 160 non-matching candidates to fit, and it censors them so hard that the fitted density puts just 26% of its mass below the cutoff. We are estimating a two-parameter distribution from a tenth of a sample consisting of its left tail. The match fit, by contrast, is 1761 points of which 99.97% fall inside the window — barely censored at all.</p>
+<p>The second is that <img src="https://latex.codecogs.com/png.latex?-0.99">. Shape and scale are not separately identified so much as their product is: the likelihood is a narrow diagonal ridge, because raising the shape while shrinking the scale leaves the density nearly where it was. The untruncated mean is <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Bshape%7D%20%5Ctimes%20%5Ctext%7Bscale%7D">, and it is far better determined than either factor —</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>fit</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> shape</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> scale</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> mean</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>match</td>
+<td>0.034</td>
+<td>0.034</td>
+<td>0.0053</td>
+</tr>
+<tr class="even">
+<td>non-match</td>
+<td>0.303</td>
+<td>0.516</td>
+<td>0.219</td>
+</tr>
+</tbody>
+</table>
+<p>— by a factor of 6.4 for the match fit. Anything downstream that quotes the diagonal of this covariance and discards the off-diagonal is not being conservative, it is wrong by the full width of the ridge.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1">fits <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {m: fit_gamma(...) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> m <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> (<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)}</span>
+<span id="cb15-2"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch"</span>: fits[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch_cov"</span>: fits[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>],</span>
+<span id="cb15-3">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match"</span>: fits[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match_cov"</span>: fits[<span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], ...}</span></code></pre></div></div>
+<p>so a caller who wants to know what the matcher does not know can draw a <img src="https://latex.codecogs.com/png.latex?%5Ctheta"> from the posterior, rescore every pair with it, and watch its own answer move.</p>
+</section>
+<section id="calibration" class="level2">
+<h2 class="anchored" data-anchor-id="calibration">Calibration</h2>
+<p>The point of a generative model is a posterior you can believe. Here, we compare our predicted match probabilities with true match rates in each bin.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>predicted</th>
+<th>n</th>
+<th>mean predicted</th>
+<th>actual match rate</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.0–0.1</td>
+<td>322</td>
+<td>0.031</td>
+<td>0.031</td>
+</tr>
+<tr class="even">
+<td>0.1–0.3</td>
+<td>94</td>
+<td>0.187</td>
+<td>0.191</td>
+</tr>
+<tr class="odd">
+<td>0.3–0.5</td>
+<td>59</td>
+<td>0.409</td>
+<td>0.390</td>
+</tr>
+<tr class="even">
+<td>0.5–0.7</td>
+<td>56</td>
+<td>0.602</td>
+<td>0.446</td>
+</tr>
+<tr class="odd">
+<td>0.7–0.9</td>
+<td>92</td>
+<td>0.809</td>
+<td>0.804</td>
+</tr>
+<tr class="even">
+<td>0.9–1.0</td>
+<td>64</td>
+<td>0.940</td>
+<td>1.000</td>
+</tr>
+</tbody>
+</table>
+<p>Of course, a calibrated posterior is not interesting for its own sake. It is interesting because it turns the linkage from a fact into a distribution, and distributions can be pushed through whatever comes next. We’ll get to that in the next post.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <guid>https://samanklesaria.github.io/posts/generative_matching/matching.html</guid>
+  <pubDate>Mon, 07 Dec 2026 06:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Off-the-Shelf Entity Matching</title>
   <link>https://samanklesaria.github.io/posts/entities/matching.html</link>
@@ -274,17 +1170,13 @@ font-style: inherit;">"id"</span>].to_numpy()[best[keep]]})</span></code></pre><
 <p><img src="https://latex.codecogs.com/png.latex?%5Ctilde%5Ctheta_m%20%5Capprox%20%5Chat%5Ctheta%20+%20%5Cmathrm%7BIF%7D_%5Ctheta(s_m)."></p>
 <p>The influence function is a Gâteaux derivative — the derivative of the functional along the path that contaminates the distribution at a single point,</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_%5Ctheta(s)%20=%20%5Cfrac%7Bd%7D%7Bd%5Cvarepsilon%7D%5C,%5Ctheta%5Cbig((1-%5Cvarepsilon)F%20+%20%5Cvarepsilon%5C,%5Cdelta_s%5Cbig)%5Cbigg%7C_%7B%5Cvarepsilon%20=%200%7D,"></p>
-<p>which is to say: how much does my estimand move if I tip a little extra probability onto an observation at <img src="https://latex.codecogs.com/png.latex?s">? Deleting a point is a step of size <img src="https://latex.codecogs.com/png.latex?-1/N"> along exactly that path, which is why the leave-one-out difference and the derivative agree to first order, and why the derivative is the version worth keeping. For the restricted mean of a Kaplan-Meier curve this has a closed form, so one fit yields all <img src="https://latex.codecogs.com/png.latex?N"> influence values at once — <code>residuals(fit, type = "rmst")</code> in R, where <code>survival</code> has already done the differentiating. The empirical influence values sum to zero, so the pseudo-values average back to <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta">, exactly as the deletion version does.</p>
+<p>which is to say: how much does my estimand move if I tip a little extra probability onto an observation at <img src="https://latex.codecogs.com/png.latex?s">? Deleting a point is a step of size <img src="https://latex.codecogs.com/png.latex?-1/N"> along exactly that path, which is why the leave-one-out difference and the derivative agree to first order. For the restricted mean of a Kaplan-Meier curve this has a closed form, so one fit yields all <img src="https://latex.codecogs.com/png.latex?N"> influence values at once — <code>residuals(fit, type = "rmst")</code> in R, where <code>survival</code> has already done the differentiating. The empirical influence values sum to zero, so the pseudo-values average back to <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta">, exactly as the deletion version does.</p>
 <p>Now occupancy. Its unit is the application, so the distribution being differentiated is the distribution of whole trajectories, and contamination means tipping extra weight onto one applicant’s entire path <img src="https://latex.codecogs.com/png.latex?x">, all <img src="https://latex.codecogs.com/png.latex?K_x"> of its visits at once. Occupancy factors as <img src="https://latex.codecogs.com/png.latex?O%20=%20VR"> — visits per application times restricted mean sojourn — and the two factors feel the contamination differently.</p>
-<p><img src="https://latex.codecogs.com/png.latex?V"> is a plain mean of <img src="https://latex.codecogs.com/png.latex?K">, so the contaminated version is a plain mixture, <img src="https://latex.codecogs.com/png.latex?V_%5Cvarepsilon%20=%20(1%20-%20%5Cvarepsilon)V%20+%20%5Cvarepsilon%20K_x">, and</p>
+<p><img src="https://latex.codecogs.com/png.latex?V"> is just the mean of the <img src="https://latex.codecogs.com/png.latex?K_x"> which has influence function</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_V(x)%20=%20K_x%20-%20V."></p>
-<p><img src="https://latex.codecogs.com/png.latex?R"> is the interesting one, because it isn’t a functional of the trajectory distribution directly — it lives on the distribution <img src="https://latex.codecogs.com/png.latex?G"> of sojourn rows, which the trajectory distribution induces. Tipping <img src="https://latex.codecogs.com/png.latex?%5Cvarepsilon"> onto trajectory <img src="https://latex.codecogs.com/png.latex?x"> therefore pushes <img src="https://latex.codecogs.com/png.latex?G"> in the direction of <img src="https://latex.codecogs.com/png.latex?x">’s <img src="https://latex.codecogs.com/png.latex?K_x"> sojourns, each displacing its share of what was already there:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%5Cfrac%7BdG_%5Cvarepsilon%7D%7Bd%5Cvarepsilon%7D%5Cbigg%7C_%7B%5Cvarepsilon=0%7D%20=%20%5Cfrac%7B1%7D%7BV%7D%5Csum_%7Bm%20%5Cin%20x%7D%5Cbig(%5Cdelta_%7Bs_m%7D%20-%20G%5Cbig)."></p>
-<p>And now the point of the whole detour. A derivative is linear in the direction it’s taken along, and that direction is a <em>sum</em> over the trajectory’s sojourns — so the derivative distributes across it. Each <img src="https://latex.codecogs.com/png.latex?%5Cdelta_%7Bs_m%7D%20-%20G"> contributes exactly the sojourn-level influence function I already have from the single Kaplan-Meier fit:</p>
+<p><img src="https://latex.codecogs.com/png.latex?R"> is a functional of distribution of individual sojourn times, not the clustered application-level observations we used for <img src="https://latex.codecogs.com/png.latex?V">. Fortunately, there’s a standard fix for finding the influence function of clustered data: add up the influence functions for everything in the cluster and divide by the average cluster size:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_R(x)%20=%20%5Cfrac%7B1%7D%7BV%7D%5Csum_%7Bm%20%5Cin%20x%7D%5Cmathrm%7BIF%7D_R(s_m)."></p>
-<p>No second fit, no new derivation, and nothing about censoring revisited: one application’s influence on the restricted mean is the sum of its sojourns’ influences on it. The chain rule and the product rule finish the job:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0Ao_i%20&amp;=%20O%20+%20%5Cmathrm%7BIF%7D_O(x_i)%0A%20%20%20%20%20=%20VR%20+%20R%5C,%5Cmathrm%7BIF%7D_V(x_i)%20+%20V%5C,%5Cmathrm%7BIF%7D_R(x_i)%20%5C%5C%0A%20%20%20%20&amp;=%20VR%20+%20R(K_i%20-%20V)%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%0A%20%20%20%20%20=%20R%5C,K_i%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%20%5C%5C%0A%20%20%20%20&amp;=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cbig(R%20+%20%5Cmathrm%7BIF%7D_R(s_m)%5Cbig)%0A%20%20%20%20%20=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Ctilde%5Ctheta_m.%0A%5Cend%7Baligned%7D%0A"></p>
-<p>The <img src="https://latex.codecogs.com/png.latex?VR"> cancels against <img src="https://latex.codecogs.com/png.latex?-RV">, the <img src="https://latex.codecogs.com/png.latex?1/V"> cancels against the <img src="https://latex.codecogs.com/png.latex?V"> in front of it, and what’s left is one sum over the application’s own rows. So the pseudo-value for an application’s occupancy is just the sum of the restricted-mean pseudo-values of its constituent sojourns — with both halves of the product still inside it: the visit-rate term survives as the bare count <img src="https://latex.codecogs.com/png.latex?K_i"> multiplying <img src="https://latex.codecogs.com/png.latex?R">, the sojourn term as the influences. An application that never visits the state has an empty sum, which is zero, which is the real zero I needed to keep.</p>
+<p>Finally, we can combine these influence functions with the product rule to get the occupancy pseudo values. <img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0Ao_i%20&amp;=%20O%20+%20%5Cmathrm%7BIF%7D_O(x_i)%0A%20%20%20%20%20=%20VR%20+%20R%5C,%5Cmathrm%7BIF%7D_V(x_i)%20+%20V%5C,%5Cmathrm%7BIF%7D_R(x_i)%20%5C%5C%0A%20%20%20%20&amp;=%20VR%20+%20R(K_i%20-%20V)%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%0A%20%20%20%20%20=%20R%5C,K_i%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%20%5C%5C%0A%20%20%20%20&amp;=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cbig(R%20+%20%5Cmathrm%7BIF%7D_R(s_m)%5Cbig)%0A%20%20%20%20%20=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Ctilde%5Ctheta_m.%0A%5Cend%7Baligned%7D%0A"> So the pseudo-value for an application’s occupancy is just the sum of the restricted-mean pseudo-values of its constituent sojourns. An application that never visits the state has an empty sum, which is zero, which is the real zero I needed to keep.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">pv <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
@@ -444,7 +1336,7 @@ font-style: inherit;">"imp"</span>)</span></code></pre></div></div>
 </tr>
 </tbody>
 </table>
-<p>The pleasant part is how little of the pipeline this section actually needed: one jackknife, one join, and a package that has no idea it’s doing survival analysis.</p>
+<p>The pleasant part is how little of the pipeline this section actually needed: one jackknife, and a package that has no idea it’s doing survival analysis.</p>
 
 
 </section>
@@ -9973,300 +10865,6 @@ font-style: inherit;">list</span>(ks))</span></code></pre></div></div>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation.html</guid>
-  <pubDate>Fri, 15 Aug 2025 05:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Sample Size Estimation in Bayesian A/B/n Testing</title>
-  <link>https://samanklesaria.github.io/posts/bayesian_sample_size/notebook.html</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<div id="2" class="cell" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb1-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">using</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">Distributions</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">LinearAlgebra</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">CairoMakie</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">AlgebraOfGraphics</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">DataFrames</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">DataFramesMeta</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">Roots</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">CategoricalArrays</span>, <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">LogExpFunctions</span></span>
-<span id="cb1-2">CairoMakie.<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">enable_only_mime!</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"png"</span>)</span></code></pre></div></div>
-</div>
-<p>This post highlights a Bayesian approach to sample size estimation in A/B/n testing. Say we’re trying to test which variant of an email message generates the highest response rate from a population. We consider <img src="https://latex.codecogs.com/png.latex?k"> different messages and send out <img src="https://latex.codecogs.com/png.latex?n"> emails for each message. After we wait for responses, we should be able to tell which message yielded the highest response rate as long as we set <img src="https://latex.codecogs.com/png.latex?n"> high enough. But we generally can’t send out too many messages: say we’re capped at <img src="https://latex.codecogs.com/png.latex?N"> total. How do we choose the highest <img src="https://latex.codecogs.com/png.latex?k"> that still allows us to confidently pick which message got the highest response rate?</p>
-<section id="overall-bayesian-approach" class="level1">
-<h1>Overall Bayesian Approach</h1>
-<p>After observing the data, we select the arm <img src="https://latex.codecogs.com/png.latex?j"> with the highest posterior mean response rate. The question of sample size then becomes: how large does <img src="https://latex.codecogs.com/png.latex?n"> need to be so that we can trust this selection? A natural criterion is to minimize the expected posterior regret <img src="https://latex.codecogs.com/png.latex?E%5B%5Cdelta_k%20-%20%5Cdelta_j%5D"> over the prior predictive, where <img src="https://latex.codecogs.com/png.latex?%5Cdelta_k"> is the true best arm’s rate and <img src="https://latex.codecogs.com/png.latex?%5Cdelta_j"> is the rate of the arm we chose. It turns out that this is equivalent to controlling the posterior variances of the treatment effects. To see why, add and subtract the posterior means <img src="https://latex.codecogs.com/png.latex?E%5B%5Cdelta_k%5D"> and <img src="https://latex.codecogs.com/png.latex?E%5B%5Cdelta_j%5D"> to decompose the regret:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0AE%5B%5Cdelta_k%20-%20%5Cdelta_j%5D%20=%20E%5B(%5Cdelta_k%20-%20E%5B%5Cdelta_k%5D)%20+%20(E%5B%5Cdelta_k%5D%20-%20E%5B%5Cdelta_j%5D)%20+%20(E%5B%5Cdelta_j%5D%20-%20%5Cdelta_j)%5D%0A"></p>
-<p>Since <img src="https://latex.codecogs.com/png.latex?j"> is the arm with the highest posterior mean, <img src="https://latex.codecogs.com/png.latex?E%5B%5Cdelta_j%5D%20%5Cgeq%20E%5B%5Cdelta_k%5D">, so the middle term is non-positive and can be dropped to give an upper bound:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0AE%5B%5Cdelta_k%20-%20%5Cdelta_j%5D%20%5Cleq%20E%5B(%5Cdelta_k%20-%20E%5B%5Cdelta_k%5D)%20+%20(E%5B%5Cdelta_j%5D%20-%20%5Cdelta_j)%5D%0A"></p>
-<p>The two remaining terms are deviations of each arm from its own posterior mean, which in expectation are bounded by the respective posterior standard deviations (from Cauchy Schwartz):</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0AE%5B%5Cdelta_k%20-%20%5Cdelta_j%5D%20%5Cleq%20%5Ctext%7Bstd%7D(%5Cdelta_k)%20+%20%5Ctext%7Bstd%7D(%5Cdelta_j)%0A"></p>
-</section>
-<section id="a-normal-model" class="level1">
-<h1>A Normal Model</h1>
-<p>Choosing an independent prior over the rates for each message would be overly naive: all the messages will likely give very similar response rates, so if we know the rate for one message, we’ll have a good guess about the rates for other messages too. Instead, we’ll choose one message to be a baseline, giving it a response rate prior centered at 7%. We’ll sample independent multiples of this baseline to give the response rates for the other messages. Specifically, we’ll use a Normal approximation that admits a closed form distribution for posterior variances. The control arm’s true response rate <img src="https://latex.codecogs.com/png.latex?%5Ctheta_0"> gets a Normal prior centered at the baseline <img src="https://latex.codecogs.com/png.latex?p"> with standard deviation <img src="https://latex.codecogs.com/png.latex?%5Ctau_0">, encoding our prior belief about plausible baseline rates. Each treatment effect <img src="https://latex.codecogs.com/png.latex?%5Cdelta_j"> is given an independent <img src="https://latex.codecogs.com/png.latex?%5Cmathcal%7BN%7D(0,%20%5Ctau_1)"> prior, reflecting the expectation that treatments will deviate only modestly from control; the treatment arm rates are then <img src="https://latex.codecogs.com/png.latex?%5Ctheta_j%20=%20%5Ctheta_0%20+%20%5Cdelta_j">. Observed response indicators are modeled as <img src="https://latex.codecogs.com/png.latex?y_i%20%5Csim%20%5Cmathcal%7BN%7D(%5Ctheta_i,%20%5Csigma%5E2)">, where <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2%20%5Capprox%20p(1-p)"> by a normal approximation to Bernoulli outcomes. By the Central Limit Theorem, this is a good approximation to the true Beta-Bernoulli posteriors once <img src="https://latex.codecogs.com/png.latex?n"> is reasonably large.</p>
-</section>
-<section id="bayesian-linear-regression" class="level1">
-<h1>Bayesian Linear Regression</h1>
-<p>Finding the posterior variance analytically is an instance of standard Bayesian linear regression. Stack the parameters into <img src="https://latex.codecogs.com/png.latex?w%20=%20(%5Ctheta_0,%20%5Cdelta_1,%20%5Cldots,%20%5Cdelta_k)">, so that the arm means are <img src="https://latex.codecogs.com/png.latex?%5Ctheta%20=%20Xw"> for a <img src="https://latex.codecogs.com/png.latex?(k+1)%20%5Ctimes%20(k+1)"> design matrix <img src="https://latex.codecogs.com/png.latex?X"> whose first column is all ones (for the shared baseline <img src="https://latex.codecogs.com/png.latex?%5Ctheta_0">) and whose remaining columns pick out the per-arm treatment effects.</p>
-<p>The prior on <img src="https://latex.codecogs.com/png.latex?w"> is Normal with mean <img src="https://latex.codecogs.com/png.latex?(p,%200,%20%5Cldots,%200)%5ET"> and precision matrix <img src="https://latex.codecogs.com/png.latex?%5CLambda%20=%20%5Ctext%7Bdiag%7D(1/%5Ctau_0%5E2,%201/%5Ctau_1%5E2,%20%5Cldots,%201/%5Ctau_1%5E2)">:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0Aw%20%5Csim%20%5Cmathcal%7BN%7D%5C!%5Cleft(%5Cbegin%7Bbmatrix%7D%20p%20%5C%5C%200%20%5Cend%7Bbmatrix%7D,%20%5CLambda%5E%7B-1%7D%5Cright)%0A"></p>
-<p>With <img src="https://latex.codecogs.com/png.latex?n"> i.i.d. observations per arm, each contributing likelihood precision <img src="https://latex.codecogs.com/png.latex?1/%5Csigma%5E2">, the standard Normal-Normal update gives a posterior precision that is simply the sum of the prior precision and the data precision:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0AL%20=%20%5CLambda%20+%20%5Cfrac%7Bn%7D%7B%5Csigma%5E2%7DX%5ETX,%20%5Cqquad%20w%20%5Cmid%20y%20%5Csim%20%5Cmathcal%7BN%7D(m,%20L%5E%7B-1%7D)%0A"></p>
-<p>Since the treatment effects <img src="https://latex.codecogs.com/png.latex?%5Cdelta_j"> are the non-baseline entries of <img src="https://latex.codecogs.com/png.latex?w">, their posterior variances sit on the corresponding diagonal entries of <img src="https://latex.codecogs.com/png.latex?L%5E%7B-1%7D">. The posterior standard deviation for any treatment effect is therefore:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Bstd%7D(%5Cdelta_j)%20=%20%5Csqrt%7BL%5E%7B-1%7D_%7Bjj%7D%7D%0A"></p>
-<p>This is the quantity we target when choosing <img src="https://latex.codecogs.com/png.latex?n">: we want it small enough that the regret bound <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Bstd%7D(%5Cdelta_k)%20+%20%5Ctext%7Bstd%7D(%5Cdelta_j)"> is acceptable.</p>
-<div id="4" class="cell" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb2-1"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">posterior_std</span>(k, n; σ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.15</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.15</span>), τ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.005</span>, τ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.02</span>)</span>
-<span id="cb2-2">    X <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ones</span>(k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">diagm</span>(k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, k, <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=&gt;</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ones</span>(k))] <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># design matrix</span></span>
-<span id="cb2-3">    Λ <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Diagonal</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">./</span> [τ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>; <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fill</span>(τ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, k)] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.^</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># w prior precision</span></span>
-<span id="cb2-4">    L <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> Λ <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> (n <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> σ<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Symmetric</span>(X<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">'</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> X) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># θ &amp; β posterior precision</span></span>
-<span id="cb2-5">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sqrt</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">inv</span>(L)[<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>,<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>])</span>
-<span id="cb2-6"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">end</span>;</span></code></pre></div></div>
-</div>
-</section>
-<section id="normal-model-results" class="level1">
-<h1>Normal Model Results</h1>
-<div id="6" class="cell" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb3-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">std_samples</span>(k, c) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">find_zero</span>(n<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">posterior_std</span>(k, n) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> c, (<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100.0</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10_000.0</span>));</span></code></pre></div></div>
-</div>
-<div id="8" class="cell" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb4-1"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">let</span> dfz <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">crossjoin</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">DataFrame</span>(k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>[<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>,<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>,<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">6</span>]), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">DataFrame</span>(c<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">LinRange</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.015</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.005</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>)))</span>
-<span id="cb4-2">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">draw</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">data</span>(<span class="pp" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">@transform</span>(dfz,</span>
-<span id="cb4-3">            <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>n<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">std_samples</span>.(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>k, <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>c), <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>k<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CategoricalVector</span>(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>k))) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span></span>
-<span id="cb4-4">        <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mapping</span>(<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>c, <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>n, color<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=:</span>k) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">visual</span>(Lines),</span>
-<span id="cb4-5">        figure <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> (;title<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Per Arm Sample Sizes for Posterior Precision"</span>))</span>
-<span id="cb4-6"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">end</span></span></code></pre></div></div>
-<div class="cell-output cell-output-display" data-execution_count="1">
-<div>
-<figure class="figure">
-<p><img src="https://samanklesaria.github.io/posts/bayesian_sample_size/notebook_files/figure-html/cell-5-output-1.png" width="672" height="480" class="figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>A striking feature of the plot is how little the required per-arm sample size changes as we add more arms. This stands in contrast to frequentist procedures for multi-arm testing — such as Dunnett’s test or Tukey’s HSD — where the critical value must be inflated to hold the familywise type I error rate fixed across all pairwise comparisons, and so the required per-arm <img src="https://latex.codecogs.com/png.latex?n"> grows with <img src="https://latex.codecogs.com/png.latex?k">. Here there is no such correction, because we are not controlling a type I error rate at all. We are minimizing expected posterior regret, which is a property of a single decision and does not compound across arms. Adding more arms introduces more uncertainty about each treatment effect, but the hierarchical prior partially pools information through the shared baseline <img src="https://latex.codecogs.com/png.latex?%5Ctheta_0">, so the additional cost per arm is modest.</p>
-
-
-</section>
-
- ]]></description>
-  <category>statistics</category>
-  <guid>https://samanklesaria.github.io/posts/bayesian_sample_size/notebook.html</guid>
   <pubDate>Fri, 15 Aug 2025 05:00:00 GMT</pubDate>
 </item>
 </channel>

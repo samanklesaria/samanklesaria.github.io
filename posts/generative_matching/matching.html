@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.8.27">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="dcterms.date" content="2026-12-07">
+
+<title>Entity matching, part two: a model behind the threshold – Sam’s Blog</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-ed96de9b727972fe78a7b5d16c58bf87.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-ff63373b1067ca6f91cf1456aa1f00a2.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../styles.css">
+</head>
+
+<body class="nav-fixed fullcontent quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Sam’s Blog</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/samanklesaria"> <i class="bi bi-github" role="img">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">Entity matching, part two: a model behind the threshold</h1>
+                                <div class="quarto-categories">
+                <div class="quarto-category">machine learning</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 7, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+
+
+<p><a href="../entities/matching.html">Last time</a> the entire matcher was a cut point on a distance. Embed each row with an off-the-shelf sentence model, index one table in a KD-tree, ask each row of the other table for its nearest neighbour, and accept it if it is closer than the 99th percentile of training match distances. One learned scalar, 0.99 precision and recall on DBLP-ACM.</p>
+<p>What that gives you is a decision. What it cannot give you is a probability, and the difference starts to matter as soon as the matched table is not the final answer.</p>
+<p>It usually isn’t. The matched table is an input to something else. You join one source to another to borrow its columns, and then regress an outcome on covariates that only exist on the other side of a link you are not certain about. You link a list to itself to deduplicate, and every count computed afterwards inherits whatever the deduplication got wrong. You link two lists to count what is in neither, which is where this series ends up. In all three the quantity you report is a function of the linkage, so its uncertainty is a function of the linkage’s uncertainty.</p>
+<p>A threshold has none to offer. Every accepted pair is equally certain and every rejected one equally impossible, so the error bar on whatever comes next is silently conditioned on a linkage that is simply asserted. That is not a small omission: a regression on borrowed covariates reports standard errors as if the join were known, when some of its rows are matched to the wrong record. Replace the cut point with a model that emits <span class="math inline">\(P(\text{match} \mid \text{pair})\)</span> and the uncertainty becomes something you can propagate instead of something you assume away. The last post in this series does that for one estimand; this one builds the model.</p>
+<p>It is the same basic trick: one scalar, the distance between two embedded rows. The only thing that changes is what sits on top of it — two class-conditional densities and a prior, in place of a threshold.</p>
+<section id="what-carries-over" class="level2">
+<h2 class="anchored" data-anchor-id="what-carries-over">What carries over</h2>
+<p>Unchanged from last time: serialize each row’s fields to JSON, embed with <code>embeddinggemma-300m</code>, keep the first 256 dimensions, normalize to unit length.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> dist_unit_norm():</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> ((<span class="dv">1</span> <span class="op">-</span> pl.col(<span class="st">"embedding"</span>).arr.dot(pl.col(<span class="st">"embedding_right"</span>)))<span class="op">*</span> <span class="dv">2</span>)<span class="op">**</span><span class="fl">0.5</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>That distance is still the only feature. Everything below is about what to do with it.</p>
+</section>
+<section id="blocking-same-tree-a-different-question" class="level2">
+<h2 class="anchored" data-anchor-id="blocking-same-tree-a-different-question">Blocking: same tree, a different question</h2>
+<p>Last time the KD-tree was asked for one nearest neighbour per row, because with a threshold there is nothing to rank — the nearest row is the only candidate, and the cut point either takes it or doesn’t.</p>
+<p>A model needs something to score. So the same tree is asked a different question: not “who is nearest” but “who is within the radius”, which is <code>query_ball_tree</code> instead of <code>query</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> candidates(params, a, b):</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Blocked candidate pairs with their embedding distances."""</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    assoc <span class="op">=</span> KDTree(a[<span class="st">"embedding"</span>].to_numpy()).query_ball_tree(</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>        KDTree(b[<span class="st">"embedding"</span>].to_numpy()), r<span class="op">=</span>params[<span class="st">"dist_thresh"</span>])</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    cand <span class="op">=</span> (pl.DataFrame({<span class="st">"rtable_id"</span>: assoc})</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>              .with_row_index(<span class="st">"ltable_id"</span>)</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>              .explode(<span class="st">"rtable_id"</span>)</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>              .drop_nulls())</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> (cand.with_columns(pl.col(<span class="st">"ltable_id"</span>).cast(pl.Int64))</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>                .join(a, left_on<span class="op">=</span><span class="st">"ltable_id"</span>, right_on<span class="op">=</span><span class="st">"id"</span>)</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>                .join(b, left_on<span class="op">=</span><span class="st">"rtable_id"</span>, right_on<span class="op">=</span><span class="st">"id"</span>)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>                .select(<span class="st">"ltable_id"</span>, <span class="st">"rtable_id"</span>, dist<span class="op">=</span>dist_unit_norm()))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The radius is the same 99th percentile as before, demoted from decision rule to blocking radius:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>RECALL <span class="op">=</span> <span class="fl">0.99</span>  <span class="co"># share of matches the blocker is tuned to keep</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>dist_thresh <span class="op">=</span> match.select(dist_unit_norm()).quantile(RECALL).collect().item()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Ask for 99% recall, get a radius. Measured blocker recall on held-out data comes out at 0.955, 0.989 and 0.977 on the three datasets below, so the constant means roughly what it says. Note that this makes the blocker part of the model rather than a preprocessing step, which is a complication that will be paid for twice over in the next two sections.</p>
+</section>
+<section id="naive-bayes-on-the-distance" class="level2">
+<h2 class="anchored" data-anchor-id="naive-bayes-on-the-distance">Naive Bayes on the distance</h2>
+<p>One feature, two class-conditional densities, a prior:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> prob_match_given_candidate_dist(dist, params, prior_logit):</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    t <span class="op">=</span> params[<span class="st">"dist_thresh"</span>]</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> expit(logpdf(dist, params[<span class="st">"match"</span>], t)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>                 <span class="op">-</span> logpdf(dist, params[<span class="st">"nomatch"</span>], t)</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>                 <span class="op">+</span> prior_logit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>That is the entire model. <code>logpdf</code> is a gamma density, renormalized over the range the blocker actually admits:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> logpdf(dist, fit, thresh):</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Log-density over the blocked range [0, thresh]."""</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> fit.logpdf(dist) <span class="op">-</span> np.log(fit.cdf(thresh))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>fit</code> is a frozen <code>scipy.stats.gamma</code>; the second term is there for a reason <em>The densities are fit to censored samples</em> gives below. Fitting the two of them is the only place labels are used. Score the training tables through the same blocker, tag each candidate with whether it is a true pair, and fit one gamma per group:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>cand <span class="op">=</span> candidates({<span class="st">"dist_thresh"</span>: dist_thresh}, a, b).join(</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    pairs.with_columns(matched<span class="op">=</span>pl.lit(<span class="va">True</span>)),</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    on<span class="op">=</span>[<span class="st">"ltable_id"</span>, <span class="st">"rtable_id"</span>], how<span class="op">=</span><span class="st">"left"</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>).with_columns(pl.col(<span class="st">"matched"</span>).fill_null(<span class="va">False</span>))</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>fits <span class="op">=</span> {m: fit_gamma(cand.<span class="bu">filter</span>(pl.col(<span class="st">"matched"</span>) <span class="op">==</span> m)[<span class="st">"dist"</span>].to_numpy(),</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>                     dist_thresh) <span class="cf">for</span> m <span class="kw">in</span> (<span class="va">True</span>, <span class="va">False</span>)}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Note that the non-match group is drawn from <em>candidates</em>, not from the whole cross product. The blocker has already discarded the easy negatives, and the density the classifier needs is the one describing the hard ones it will actually be asked about.</p>
+<p><code>fit_gamma</code> is those two parameters by maximum a posteriori, optimized in log space so both stay positive without a constrained solver:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>PRIOR_LOG_SHAPE, PRIOR_SD <span class="op">=</span> np.log(<span class="fl">10.0</span>), <span class="fl">1.5</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> fit_gamma(dist, thresh):</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""MAP fit of a gamma to a sample censored at thresh.</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="co">    Returns the frozen distribution and the Laplace posterior covariance</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="co">    of log (shape, scale).</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">    """</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> nlpost(log_params):</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>        shape, scale <span class="op">=</span> np.exp(log_params)</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>        fit <span class="op">=</span> gamma(shape, scale<span class="op">=</span>scale)</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>        ll <span class="op">=</span> fit.logpdf(dist).<span class="bu">sum</span>() <span class="op">-</span> <span class="bu">len</span>(dist) <span class="op">*</span> fit.logcdf(thresh)</span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>        pen <span class="op">=</span> ((log_params[<span class="dv">0</span>] <span class="op">-</span> PRIOR_LOG_SHAPE) <span class="op">**</span> <span class="dv">2</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>               <span class="op">+</span> (log_params.<span class="bu">sum</span>() <span class="op">-</span> np.log(thresh)) <span class="op">**</span> <span class="dv">2</span>) <span class="op">/</span> (<span class="dv">2</span> <span class="op">*</span> PRIOR_SD <span class="op">**</span> <span class="dv">2</span>)</span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> pen <span class="op">-</span> ll</span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>    mean, var <span class="op">=</span> dist.mean(), dist.var()</span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>    start <span class="op">=</span> np.log([mean <span class="op">*</span> mean <span class="op">/</span> var, var <span class="op">/</span> mean])   <span class="co"># moment match, as a seed</span></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>    best <span class="op">=</span> minimize(nlpost, start, method<span class="op">=</span><span class="st">"Nelder-Mead"</span>, options<span class="op">=</span>...)</span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>    shape, scale <span class="op">=</span> np.exp(best.x)</span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>    hess <span class="op">=</span> approx_fprime(best.x, <span class="kw">lambda</span> u: approx_fprime(u, nlpost, <span class="fl">1e-4</span>), <span class="fl">1e-4</span>)</span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> gamma(shape, scale<span class="op">=</span>scale), np.linalg.inv((hess <span class="op">+</span> hess.T) <span class="op">/</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Three things in there are not the textbook fit. The <code>logcdf</code> term in <code>ll</code> is the censoring correction, again <em>The densities are fit to censored samples</em>. The <code>hess</code> is the curvature of the negative log posterior at the mode, whose inverse is a Laplace covariance — the subject of a later section. And <code>pen</code> makes this a posterior rather than a likelihood: a weakly informative prior on the log shape and the log mean, carrying well under one observation’s worth of curvature, so it binds only where the likelihood alone has no mode — a group blocked down to a handful of points, which the easy datasets produce.</p>
+<p>Moment matching alone — <code>shape = mean**2 / var</code>, <code>scale = var / mean</code> — would be a one-liner and is good enough to start the search from, but it is not sufficient here, for the same reason.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="fig_densities.png" class="img-fluid figure-img"></p>
+<figcaption>Histograms of match and non-match candidate distances for DBLP-ACM and Abt-Buy, with fitted gamma densities and the blocking cutoff</figcaption>
+</figure>
+</div>
+<p><em>The whole model, twice. Two bumps and the region where they overlap is all there is. DBLP-ACM’s separate cleanly and it scores 0.982; Abt-Buy’s overlap and it scores 0.735. Note where the bumps sit: the fitted shapes run from 10 to 40, so both densities have their mode well away from the origin.</em></p>
+</section>
+<section id="one-row-one-partner" class="level2">
+<h2 class="anchored" data-anchor-id="one-row-one-partner">One row, one partner</h2>
+<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. A DBLP paper has at most one ACM counterpart, but two ACM rows can each clear 0.5 against it, and a per-pair threshold takes both. The constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
+<p>The cheap way to impose it is greedy: walk the candidates best first and take a pair only if neither of its rows is already spoken for.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> link(l, r, accept, source, k):</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Transitive greedy linkage over K lists."""</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    clusters <span class="op">=</span> DisjointSet(<span class="bu">range</span>(<span class="bu">len</span>(source)))</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    lists_with_elt <span class="op">=</span> (<span class="dv">1</span> <span class="op">&lt;&lt;</span> source).astype(np.int64)</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    taken <span class="op">=</span> []</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i <span class="kw">in</span> np.flatnonzero(accept):</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        x, y <span class="op">=</span> clusters[l[i]], clusters[r[i]]</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        <span class="co"># If two clusters share a list, they can't be merged</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="kw">not</span> lists_with_elt[x] <span class="op">&amp;</span> lists_with_elt[y]:</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>            clusters.merge(x, y)</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>            lists_with_elt[clusters[x]] <span class="op">=</span> lists_with_elt[x] <span class="op">|</span> lists_with_elt[y]</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>            taken.append(i)</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> np.array(taken, <span class="bu">int</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>It is written for <span class="math inline">\(K\)</span> lists rather than two: rows live in one global index, <code>source</code> says which list each came from, and a merge is refused when the two clusters already share a list. At <span class="math inline">\(K = 2\)</span> that reduces to “both rows still free”. We fix our sort order once to the point estimate.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>cand <span class="op">=</span> cand.with_columns(p<span class="op">=</span>pl.Series(prob)).sort(<span class="st">"p"</span>, descending<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>source <span class="op">=</span> np.repeat([<span class="dv">0</span>, <span class="dv">1</span>], [a.height, b.height])</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>taken <span class="op">=</span> link(cand[<span class="st">"ltable_id"</span>].to_numpy(),</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>             cand[<span class="st">"rtable_id"</span>].to_numpy() <span class="op">+</span> a.height,</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>             cand[<span class="st">"p"</span>].to_numpy() <span class="op">&gt;</span> thresh, source, <span class="dv">2</span>)</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>pred <span class="op">=</span> cand[taken]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A candidate over the threshold whose rows a better pair already claimed is a predicted non-match, so the rates below are scored on <code>pred</code>, not on the threshold alone.</p>
+<section id="getting-the-probability-back" class="level3">
+<h3 class="anchored" data-anchor-id="getting-the-probability-back">Getting the probability back</h3>
+<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, which is all part three needs, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
+<p><span class="math display">\[q_i \;=\; P(\text{pair } i \in \text{linkage}),\]</span></p>
+<p>which is a perfectly well defined property of the model with the one-to-one rule attached. There’s two ways to get it.</p>
+<p><strong>Sample the linkage.</strong> <code>link</code> is already a sampler: draw <span class="math inline">\(\text{accept} \sim \text{Bernoulli}(p)\)</span>, run it, and count how often each candidate comes back in <code>taken</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>hits <span class="op">=</span> np.zeros(<span class="bu">len</span>(p))</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(draws):</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    hits[link(l, r, rng.random(<span class="bu">len</span>(p)) <span class="op">&lt;</span> p, source, <span class="dv">2</span>)[<span class="dv">1</span>]] <span class="op">+=</span> <span class="dv">1</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>q <span class="op">=</span> hits <span class="op">/</span> draws</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>Mean field, in one pass.</strong> The sampler costs a few seconds and gives you noise; the structure it is averaging over is simple enough to write down. Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
+<p><span class="math display">\[q_i \;=\; p_i \cdot P(l_i \text{ free}) \cdot P(r_i \text{ free}),
+\qquad P(\text{row free}) = \prod_{j &lt; i,\ j \ni \text{row}} (1 - q_j),\]</span></p>
+<p>each row’s product being over the better pairs that already wanted it. Carry that per row and the whole thing is one sweep:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> marginals(l, r, p, n_rows):</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Mean-field marginal P(pair is in the linkage), one pass, best first."""</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    free <span class="op">=</span> np.ones(n_rows)</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    q <span class="op">=</span> np.empty(<span class="bu">len</span>(p))</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (li, ri) <span class="kw">in</span> <span class="bu">enumerate</span>(<span class="bu">zip</span>(l, r)):</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>        q[i] <span class="op">=</span> p[i] <span class="op">*</span> free[li] <span class="op">*</span> free[ri]</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>        free[li] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>        free[ri] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> q</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The approximation is treating “left row free” and “right row free” as independent, which they are not — a pair that failed leaves <em>both</em> its rows free at once.</p>
+</section>
+</section>
+<section id="results" class="level2">
+<h2 class="anchored" data-anchor-id="results">Results</h2>
+<p>Trained on the train split, evaluated on the test split, with greedy linkage applied. TPR and FPR are over the full cross product, so pairs the blocker never proposed count against the TPR. <code>block_*</code> scores the blocker alone, treating every candidate as a predicted match.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 40%">
+<col style="width: 19%">
+<col style="width: 7%">
+<col style="width: 5%">
+<col style="width: 13%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>dataset</th>
+<th>tables (test)</th>
+<th>TPR</th>
+<th>FPR</th>
+<th>block TPR</th>
+<th>block FPR</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Fodors-Zagats (restaurants)</td>
+<td>106 x 66</td>
+<td>0.955</td>
+<td>0</td>
+<td>0.955</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>DBLP-ACM (citations)</td>
+<td>522 x 458</td>
+<td>0.982</td>
+<td>0</td>
+<td>0.989</td>
+<td>4.6e-05</td>
+</tr>
+<tr class="odd">
+<td>Abt-Buy (products)</td>
+<td>216 x 218</td>
+<td>0.735</td>
+<td>0</td>
+<td>0.977</td>
+<td>1.0e-02</td>
+</tr>
+</tbody>
+</table>
+<p>Every false positive the per-pair threshold had was a duplicate claim: the one-to-one rule removes all of them, on all three datasets. It costs a little TPR on Abt-Buy, where blocks hold up to 8 candidates and the arbitration sometimes picks the wrong one.</p>
+<p>The ordering matches the literature, and the headline numbers are a shade under the threshold matcher from last time — on these datasets the extra machinery does not buy accuracy. What it buys is the probability column. Cost-wise, nothing has changed: no gradient ever flows. Embedding ~5000 rows takes about a minute on a laptop CPU, and everything after that is a KD-tree query and a two-parameter fit.</p>
+<p>The complete parameter set for DBLP-ACM:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>{<span class="st">'match'</span>:   {<span class="st">'shape'</span>: <span class="fl">20.681</span>, <span class="st">'scale'</span>: <span class="fl">0.01316</span>},</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a> <span class="st">'nomatch'</span>: {<span class="st">'shape'</span>: <span class="fl">11.275</span>, <span class="st">'scale'</span>: <span class="fl">0.05915</span>},</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a> <span class="st">'matches_per_left'</span>: <span class="fl">0.850</span>,</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a> <span class="st">'dist_thresh'</span>: <span class="fl">0.529</span>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Four fitted numbers, and the section after next asks how well the data pins them down.</p>
+</section>
+<section id="two-things-that-were-wrong-at-first" class="level2">
+<h2 class="anchored" data-anchor-id="two-things-that-were-wrong-at-first">Two things that were wrong at first</h2>
+<p>The naive version of this does not work, and the ways it fails are more interesting than the final numbers.</p>
+<section id="the-densities-are-fit-to-censored-samples" class="level3">
+<h3 class="anchored" data-anchor-id="the-densities-are-fit-to-censored-samples">The densities are fit to censored samples</h3>
+<p>Both gammas are fit to blocked candidates, so the sample is truncated at <code>dist_thresh</code> by construction. Matching raw moments reads that truncation as a real shape. Hence the second term of <code>ll</code> in <code>fit_gamma</code>,</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>ll <span class="op">=</span> fit.logpdf(dist).<span class="bu">sum</span>() <span class="op">-</span> <span class="bu">len</span>(dist) <span class="op">*</span> fit.logcdf(thresh)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>which divides the likelihood by <span class="math inline">\(F(\text{thresh})\)</span>, so the fit is judged as a density over the range the sample could actually have come from. Without it, the optimizer is being asked why so few points landed beyond the cutoff, and answers by shrinking the scale.</p>
+<p>The same correction is needed at scoring time, which is the <code>- np.log(fit.cdf(thresh))</code> in <code>logpdf</code> above: without it each density integrates to less than one over the blocked range, and the likelihood ratio carries a constant offset.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="fig_censoring.png" class="img-fluid figure-img"></p>
+<figcaption>Non-match candidate distances with moment-matched and truncated-MLE gamma fits, shown inside the block and extended past the cutoff</figcaption>
+</figure>
+</div>
+<p><em>Left: inside the observed window the moment fit peaks and turns over while the data is still climbing toward the cutoff. Right: the same two fits drawn past the cutoff. The truncated MLE says these pairs are the left tail of a distribution centred at 2.34, which is the honest reading — the blocker discarded everything to the right.</em></p>
+<p>For Abt-Buy this moved the non-match fit from shape 135 to shape 14.7 with an untruncated mean of 2.3 — far beyond the 0.799 cutoff. The in-block non-matches really are just the left tail of a much wider distribution, and moment matching had been misreading that tail as a narrow peak.</p>
+</section>
+<section id="the-prior-does-not-transfer-across-splits" class="level3">
+<h3 class="anchored" data-anchor-id="the-prior-does-not-transfer-across-splits">The prior does not transfer across splits</h3>
+<p>The likelihood ratio is evaluated only on candidates, so the prior that belongs next to it is conditioned on being a candidate too. Write <span class="math inline">\(n_A, n_B\)</span> for the table sizes, <span class="math inline">\(M\)</span> for the set of true matches with <span class="math inline">\(m = |M|\)</span>, and <span class="math inline">\(C\)</span> for the candidate set the blocker proposes with <span class="math inline">\(n_C = |C|\)</span>. Then</p>
+<p><span class="math display">\[\pi \;=\; P(\text{match} \mid \text{candidate}) \;=\; \frac{|M \cap C|}{n_C}
+\;\approx\; \frac{\rho\, m}{n_C},\]</span></p>
+<p>since the blocker is tuned to retain a fraction <span class="math inline">\(\rho\)</span> of the matches. Of these, <span class="math inline">\(\rho\)</span> is the quantile the radius was set from and <span class="math inline">\(n_C\)</span> is just the number of candidate pairs that came back, so the only quantity that has to come from training is <span class="math inline">\(m\)</span>, the number of matches in the tables being scored.</p>
+<p>The tempting move is to learn <span class="math inline">\(\pi\)</span> itself: it is measured on exactly the population the classifier scores, and it is exactly right on the split it was measured on. But the point of training is to score tables you have not seen, and the realistic case is a right table <em>larger</em> than the one you trained on, carrying extra rows that match nothing. Those rows add candidates without adding matches, so <span class="math inline">\(n_C\)</span> grows while <span class="math inline">\(m\)</span> does not and <span class="math inline">\(\pi\)</span> falls. A frozen <span class="math inline">\(\pi\)</span> would claim the prevalence of the training tables no matter how much unmatched material the new ones bring.</p>
+<p>What survives that is the per-left-row match rate,</p>
+<p><span class="math display">\[\lambda \;=\; \frac{m}{n_A} \;=\; \frac{1}{n_A}\sum_{a \in A} \deg(a),\]</span></p>
+<p>the mean degree of a left row in the bipartite match graph. It says how often a row on the left has a counterpart at all, which is a property of how the two sources overlap rather than of how much work the blocker was handed. Padding the right table with unmatched rows leaves it alone, and <span class="math inline">\(n_C\)</span>, which does respond, is counted at scoring time instead of assumed.</p>
+<section id="the-resulting-prior" class="level4">
+<h4 class="anchored" data-anchor-id="the-resulting-prior">The resulting prior</h4>
+<p>Substituting <span class="math inline">\(\hat m = \lambda n_A\)</span>:</p>
+<p><span class="math display">\[\boxed{\;\pi \;=\; \frac{\rho\, \lambda\, n_A}{n_C}\;}\]</span></p>
+<p>with <span class="math inline">\(\lambda\)</span> from train, and <span class="math inline">\(\rho\)</span>, <span class="math inline">\(n_A\)</span>, <span class="math inline">\(n_C\)</span> all known for whatever tables are being scored. In code:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> block_prior_logit(params, a, b, n_cand):</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>    expected <span class="op">=</span> params[<span class="st">"matches_per_left"</span>] <span class="op">*</span> a.height <span class="op">*</span> RECALL</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> logit(np.clip(expected <span class="op">/</span> n_cand, <span class="fl">1e-9</span>, <span class="dv">1</span> <span class="op">-</span> <span class="fl">1e-9</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+</section>
+<section id="how-well-determined-are-those-four-numbers" class="level2">
+<h2 class="anchored" data-anchor-id="how-well-determined-are-those-four-numbers">How well determined are those four numbers?</h2>
+<p>The model’s output is a probability, but the two densities producing it are fits, and the last line of <code>fit_gamma</code> above is the whole answer to how much they are worth. Writing <span class="math inline">\(\theta = \log(\text{shape}, \text{scale})\)</span> and <span class="math inline">\(U(\theta)\)</span> for the negative log posterior the fit already minimizes — the truncated likelihood plus the weak prior of two sections ago — the Laplace approximation is</p>
+<p><span class="math display">\[\theta \mid \text{data} \;\approx\; N\!\big(\hat\theta,\; H^{-1}\big),
+\qquad H = \nabla^2 U\big|_{\hat\theta},\]</span></p>
+<p>and the mode is already in hand.</p>
+<p>On DBLP-ACM’s train split:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 6%">
+<col style="width: 9%">
+<col style="width: 10%">
+<col style="width: 23%">
+<col style="width: 23%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>fit</th>
+<th><span class="math inline">\(n\)</span></th>
+<th>shape</th>
+<th>scale</th>
+<th>sd <span class="math inline">\(\log\)</span> shape</th>
+<th>sd <span class="math inline">\(\log\)</span> scale</th>
+<th>corr</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>match</td>
+<td>1761</td>
+<td>20.681</td>
+<td>0.01316</td>
+<td>0.034</td>
+<td>0.034</td>
+<td><span class="math inline">\(-0.988\)</span></td>
+</tr>
+<tr class="even">
+<td>non-match</td>
+<td>160</td>
+<td>11.275</td>
+<td>0.05915</td>
+<td>0.303</td>
+<td>0.516</td>
+<td><span class="math inline">\(-0.991\)</span></td>
+</tr>
+</tbody>
+</table>
+<p>Two things to read off it. The first is that the non-match fit is an order of magnitude vaguer than the match fit, and both reasons are the blocker’s doing: it leaves only 160 non-matching candidates to fit, and it censors them so hard that the fitted density puts just 26% of its mass below the cutoff. We are estimating a two-parameter distribution from a tenth of a sample consisting of its left tail. The match fit, by contrast, is 1761 points of which 99.97% fall inside the window — barely censored at all.</p>
+<p>The second is that <span class="math inline">\(-0.99\)</span>. Shape and scale are not separately identified so much as their product is: the likelihood is a narrow diagonal ridge, because raising the shape while shrinking the scale leaves the density nearly where it was. The untruncated mean is <span class="math inline">\(\text{shape} \times \text{scale}\)</span>, and it is far better determined than either factor —</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>fit</th>
+<th>sd <span class="math inline">\(\log\)</span> shape</th>
+<th>sd <span class="math inline">\(\log\)</span> scale</th>
+<th>sd <span class="math inline">\(\log\)</span> mean</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>match</td>
+<td>0.034</td>
+<td>0.034</td>
+<td>0.0053</td>
+</tr>
+<tr class="even">
+<td>non-match</td>
+<td>0.303</td>
+<td>0.516</td>
+<td>0.219</td>
+</tr>
+</tbody>
+</table>
+<p>— by a factor of 6.4 for the match fit. Anything downstream that quotes the diagonal of this covariance and discards the off-diagonal is not being conservative, it is wrong by the full width of the ridge.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>fits <span class="op">=</span> {m: fit_gamma(...) <span class="cf">for</span> m <span class="kw">in</span> (<span class="va">True</span>, <span class="va">False</span>)}</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> {<span class="st">"nomatch"</span>: fits[<span class="va">False</span>][<span class="dv">0</span>], <span class="st">"nomatch_cov"</span>: fits[<span class="va">False</span>][<span class="dv">1</span>],</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>        <span class="st">"match"</span>: fits[<span class="va">True</span>][<span class="dv">0</span>], <span class="st">"match_cov"</span>: fits[<span class="va">True</span>][<span class="dv">1</span>], ...}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>so a caller who wants to know what the matcher does not know can draw a <span class="math inline">\(\theta\)</span> from the posterior, rescore every pair with it, and watch its own answer move.</p>
+</section>
+<section id="calibration" class="level2">
+<h2 class="anchored" data-anchor-id="calibration">Calibration</h2>
+<p>The point of a generative model is a posterior you can believe. Here, we compare our predicted match probabilities with true match rates in each bin.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>predicted</th>
+<th>n</th>
+<th>mean predicted</th>
+<th>actual match rate</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.0–0.1</td>
+<td>322</td>
+<td>0.031</td>
+<td>0.031</td>
+</tr>
+<tr class="even">
+<td>0.1–0.3</td>
+<td>94</td>
+<td>0.187</td>
+<td>0.191</td>
+</tr>
+<tr class="odd">
+<td>0.3–0.5</td>
+<td>59</td>
+<td>0.409</td>
+<td>0.390</td>
+</tr>
+<tr class="even">
+<td>0.5–0.7</td>
+<td>56</td>
+<td>0.602</td>
+<td>0.446</td>
+</tr>
+<tr class="odd">
+<td>0.7–0.9</td>
+<td>92</td>
+<td>0.809</td>
+<td>0.804</td>
+</tr>
+<tr class="even">
+<td>0.9–1.0</td>
+<td>64</td>
+<td>0.940</td>
+<td>1.000</td>
+</tr>
+</tbody>
+</table>
+<p>Of course, a calibrated posterior is not interesting for its own sake. It is interesting because it turns the linkage from a fact into a distribution, and distributions can be pushed through whatever comes next. We’ll get to that in the next post.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/samanklesaria\.github\.io");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
