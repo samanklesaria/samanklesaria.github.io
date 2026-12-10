@@ -294,7 +294,7 @@ window.Quarto = {
 </section>
 <section id="one-row-one-partner" class="level2">
 <h2 class="anchored" data-anchor-id="one-row-one-partner">One row, one partner</h2>
-<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. A DBLP paper has at most one ACM counterpart, but two ACM rows can each clear 0.5 against it, and a per-pair threshold takes both. The constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
+<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. This constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
 <p>The cheap way to impose it is greedy: walk the candidates best first and take a pair only if neither of its rows is already spoken for.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> link(l, r, accept, source, k):</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Transitive greedy linkage over K lists."""</span></span>
@@ -319,28 +319,34 @@ window.Quarto = {
 <p>A candidate over the threshold whose rows a better pair already claimed is a predicted non-match, so the rates below are scored on <code>pred</code>, not on the threshold alone.</p>
 <section id="getting-the-probability-back" class="level3">
 <h3 class="anchored" data-anchor-id="getting-the-probability-back">Getting the probability back</h3>
-<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, which is all part three needs, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
+<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
 <p><span class="math display">\[q_i \;=\; P(\text{pair } i \in \text{linkage}),\]</span></p>
-<p>which is a perfectly well defined property of the model with the one-to-one rule attached. There’s two ways to get it.</p>
-<p><strong>Sample the linkage.</strong> <code>link</code> is already a sampler: draw <span class="math inline">\(\text{accept} \sim \text{Bernoulli}(p)\)</span>, run it, and count how often each candidate comes back in <code>taken</code>.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>hits <span class="op">=</span> np.zeros(<span class="bu">len</span>(p))</span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(draws):</span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    hits[link(l, r, rng.random(<span class="bu">len</span>(p)) <span class="op">&lt;</span> p, source, <span class="dv">2</span>)[<span class="dv">1</span>]] <span class="op">+=</span> <span class="dv">1</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>q <span class="op">=</span> hits <span class="op">/</span> draws</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>Mean field, in one pass.</strong> The sampler costs a few seconds and gives you noise; the structure it is averaging over is simple enough to write down. Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
+<p>which is a perfectly well defined property of the model with the one-to-one rule attached. We can correct for this, but only approximately. The marginal factors as</p>
+<p><span class="math display">\[q_i \;=\; p_i \cdot F_i, \qquad
+F_i = P(\text{both rows of } i \text{ still free at step } i),\]</span></p>
+<p>The <span class="math inline">\(F_i\)</span> is the hard part. So far, I’ve thought of two different ways to approximate it.</p>
+<p><strong>Mean field, in one pass.</strong> Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
 <p><span class="math display">\[q_i \;=\; p_i \cdot P(l_i \text{ free}) \cdot P(r_i \text{ free}),
 \qquad P(\text{row free}) = \prod_{j &lt; i,\ j \ni \text{row}} (1 - q_j),\]</span></p>
 <p>each row’s product being over the better pairs that already wanted it. Carry that per row and the whole thing is one sweep:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> marginals(l, r, p, n_rows):</span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Mean-field marginal P(pair is in the linkage), one pass, best first."""</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    free <span class="op">=</span> np.ones(n_rows)</span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    q <span class="op">=</span> np.empty(<span class="bu">len</span>(p))</span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (li, ri) <span class="kw">in</span> <span class="bu">enumerate</span>(<span class="bu">zip</span>(l, r)):</span>
-<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>        q[i] <span class="op">=</span> p[i] <span class="op">*</span> free[li] <span class="op">*</span> free[ri]</span>
-<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>        free[li] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
-<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>        free[ri] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
-<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> q</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> marginals(l, r, p, n_rows):</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Mean-field marginal P(pair is in the linkage), one pass, best first."""</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    free <span class="op">=</span> np.ones(n_rows)</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    q <span class="op">=</span> np.empty(<span class="bu">len</span>(p))</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i, (li, ri) <span class="kw">in</span> <span class="bu">enumerate</span>(<span class="bu">zip</span>(l, r)):</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>        q[i] <span class="op">=</span> p[i] <span class="op">*</span> free[li] <span class="op">*</span> free[ri]</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>        free[li] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>        free[ri] <span class="op">*=</span> <span class="dv">1</span> <span class="op">-</span> q[i]</span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> q</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The approximation is treating “left row free” and “right row free” as independent, which they are not — a pair that failed leaves <em>both</em> its rows free at once.</p>
+<p><strong>Assume the worst case</strong>. Run the greedy procedure assuming that all the pairwise-match Bernoullis came out <span class="math inline">\(1\)</span>. Let <span class="math inline">\(S\)</span> be the set of matches you get. Then approximate <span class="math inline">\(F_i\)</span> as</p>
+<p><span class="math display">\[F_i \;\approx\; \mathbb{1}[\,i \in S\,] \;=\;
+\begin{cases}
+1 &amp; \text{at } Z \equiv 1 \text{ the rows were free} \\
+0 &amp; \text{at } Z \equiv 1 \text{ they were already claimed,}
+\end{cases}\]</span></p>
+<p>A pair that survived the all-accepted walk is treated as having no competition; one that lost is treated as impossible.</p>
+<p>This is a crude approximation, but generalizes much better when you’re matching more than two datasets.</p>
 </section>
 </section>
 <section id="results" class="level2">
@@ -395,10 +401,10 @@ window.Quarto = {
 <p>Every false positive the per-pair threshold had was a duplicate claim: the one-to-one rule removes all of them, on all three datasets. It costs a little TPR on Abt-Buy, where blocks hold up to 8 candidates and the arbitration sometimes picks the wrong one.</p>
 <p>The ordering matches the literature, and the headline numbers are a shade under the threshold matcher from last time — on these datasets the extra machinery does not buy accuracy. What it buys is the probability column. Cost-wise, nothing has changed: no gradient ever flows. Embedding ~5000 rows takes about a minute on a laptop CPU, and everything after that is a KD-tree query and a two-parameter fit.</p>
 <p>The complete parameter set for DBLP-ACM:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>{<span class="st">'match'</span>:   {<span class="st">'shape'</span>: <span class="fl">20.681</span>, <span class="st">'scale'</span>: <span class="fl">0.01316</span>},</span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a> <span class="st">'nomatch'</span>: {<span class="st">'shape'</span>: <span class="fl">11.275</span>, <span class="st">'scale'</span>: <span class="fl">0.05915</span>},</span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a> <span class="st">'matches_per_left'</span>: <span class="fl">0.850</span>,</span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a> <span class="st">'dist_thresh'</span>: <span class="fl">0.529</span>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>{<span class="st">'match'</span>:   {<span class="st">'shape'</span>: <span class="fl">20.681</span>, <span class="st">'scale'</span>: <span class="fl">0.01316</span>},</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a> <span class="st">'nomatch'</span>: {<span class="st">'shape'</span>: <span class="fl">11.275</span>, <span class="st">'scale'</span>: <span class="fl">0.05915</span>},</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a> <span class="st">'matches_per_left'</span>: <span class="fl">0.850</span>,</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a> <span class="st">'dist_thresh'</span>: <span class="fl">0.529</span>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Four fitted numbers, and the section after next asks how well the data pins them down.</p>
 </section>
 <section id="two-things-that-were-wrong-at-first" class="level2">
@@ -407,7 +413,7 @@ window.Quarto = {
 <section id="the-densities-are-fit-to-censored-samples" class="level3">
 <h3 class="anchored" data-anchor-id="the-densities-are-fit-to-censored-samples">The densities are fit to censored samples</h3>
 <p>Both gammas are fit to blocked candidates, so the sample is truncated at <code>dist_thresh</code> by construction. Matching raw moments reads that truncation as a real shape. Hence the second term of <code>ll</code> in <code>fit_gamma</code>,</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>ll <span class="op">=</span> fit.logpdf(dist).<span class="bu">sum</span>() <span class="op">-</span> <span class="bu">len</span>(dist) <span class="op">*</span> fit.logcdf(thresh)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>ll <span class="op">=</span> fit.logpdf(dist).<span class="bu">sum</span>() <span class="op">-</span> <span class="bu">len</span>(dist) <span class="op">*</span> fit.logcdf(thresh)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>which divides the likelihood by <span class="math inline">\(F(\text{thresh})\)</span>, so the fit is judged as a density over the range the sample could actually have come from. Without it, the optimizer is being asked why so few points landed beyond the cutoff, and answers by shrinking the scale.</p>
 <p>The same correction is needed at scoring time, which is the <code>- np.log(fit.cdf(thresh))</code> in <code>logpdf</code> above: without it each density integrates to less than one over the blocked range, and the likelihood ratio carries a constant offset.</p>
 <div class="quarto-figure quarto-figure-center">
@@ -434,9 +440,9 @@ window.Quarto = {
 <p>Substituting <span class="math inline">\(\hat m = \lambda n_A\)</span>:</p>
 <p><span class="math display">\[\boxed{\;\pi \;=\; \frac{\rho\, \lambda\, n_A}{n_C}\;}\]</span></p>
 <p>with <span class="math inline">\(\lambda\)</span> from train, and <span class="math inline">\(\rho\)</span>, <span class="math inline">\(n_A\)</span>, <span class="math inline">\(n_C\)</span> all known for whatever tables are being scored. In code:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> block_prior_logit(params, a, b, n_cand):</span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>    expected <span class="op">=</span> params[<span class="st">"matches_per_left"</span>] <span class="op">*</span> a.height <span class="op">*</span> RECALL</span>
-<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> logit(np.clip(expected <span class="op">/</span> n_cand, <span class="fl">1e-9</span>, <span class="dv">1</span> <span class="op">-</span> <span class="fl">1e-9</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> block_prior_logit(params, a, b, n_cand):</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>    expected <span class="op">=</span> params[<span class="st">"matches_per_left"</span>] <span class="op">*</span> a.height <span class="op">*</span> RECALL</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> logit(np.clip(expected <span class="op">/</span> n_cand, <span class="fl">1e-9</span>, <span class="dv">1</span> <span class="op">-</span> <span class="fl">1e-9</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 </section>
@@ -516,9 +522,9 @@ window.Quarto = {
 </tbody>
 </table>
 <p>— by a factor of 6.4 for the match fit. Anything downstream that quotes the diagonal of this covariance and discards the off-diagonal is not being conservative, it is wrong by the full width of the ridge.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>fits <span class="op">=</span> {m: fit_gamma(...) <span class="cf">for</span> m <span class="kw">in</span> (<span class="va">True</span>, <span class="va">False</span>)}</span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> {<span class="st">"nomatch"</span>: fits[<span class="va">False</span>][<span class="dv">0</span>], <span class="st">"nomatch_cov"</span>: fits[<span class="va">False</span>][<span class="dv">1</span>],</span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>        <span class="st">"match"</span>: fits[<span class="va">True</span>][<span class="dv">0</span>], <span class="st">"match_cov"</span>: fits[<span class="va">True</span>][<span class="dv">1</span>], ...}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>fits <span class="op">=</span> {m: fit_gamma(...) <span class="cf">for</span> m <span class="kw">in</span> (<span class="va">True</span>, <span class="va">False</span>)}</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> {<span class="st">"nomatch"</span>: fits[<span class="va">False</span>][<span class="dv">0</span>], <span class="st">"nomatch_cov"</span>: fits[<span class="va">False</span>][<span class="dv">1</span>],</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>        <span class="st">"match"</span>: fits[<span class="va">True</span>][<span class="dv">0</span>], <span class="st">"match_cov"</span>: fits[<span class="va">True</span>][<span class="dv">1</span>], ...}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>so a caller who wants to know what the matcher does not know can draw a <span class="math inline">\(\theta\)</span> from the posterior, rescore every pair with it, and watch its own answer move.</p>
 </section>
 <section id="calibration" class="level2">

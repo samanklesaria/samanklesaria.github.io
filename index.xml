@@ -10,7 +10,577 @@
 <atom:link href="https://samanklesaria.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Dabbling in Data Science</description>
 <generator>quarto-1.8.27</generator>
-<lastBuildDate>Mon, 07 Dec 2026 06:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 10 Dec 2026 06:00:00 GMT</lastBuildDate>
+<item>
+  <title>Entity matching, part three: error bars on a population estimate</title>
+  <link>https://samanklesaria.github.io/posts/capture_recapture/capture_recapture.html</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><a href="../../posts/generative_matching/matching.html">Part two</a> replaced a distance threshold with a generative model that emits <img src="https://latex.codecogs.com/png.latex?P(%5Ctext%7Bmatch%7D%20%5Cmid%20%5Ctext%7Bpair%7D)">, and ended on a promise: the probabilities are worth something downstream. This is the downstream.</p>
+<section id="the-question" class="level2">
+<h2 class="anchored" data-anchor-id="the-question">The Question</h2>
+<p>DBLP and ACM both list computer science papers, but neither is complete. Between them they hold 2,616 and 2,294 records. If 2,224 of those describe the same papers, the two lists together know about 2,686 distinct papers — but that is the number of papers <em>somebody caught</em>, not the number that exist.</p>
+<p>Fortunately, we can estimate the gap. Two independent samples from the same population overlap in proportion to how much of the population each one covers. If the lists agree on nearly everything, they have each seen nearly all there is. If they barely overlap, there is a great deal out there that neither caught.</p>
+<p>Sort the papers into four cells according to which lists caught them:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th><strong>count variable</strong></th>
+<th>meaning</th>
+<th>here</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?n_%7B10%7D"></td>
+<td>in DBLP, not in ACM</td>
+<td>531</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?n_%7B01%7D"></td>
+<td>in ACM, not in DBLP</td>
+<td>209</td>
+</tr>
+<tr class="odd">
+<td><img src="https://latex.codecogs.com/png.latex?n_%7B11%7D"></td>
+<td>in both: the overlap</td>
+<td>2085</td>
+</tr>
+<tr class="even">
+<td><img src="https://latex.codecogs.com/png.latex?n_%7B00%7D"></td>
+<td>in neither: the papers nobody caught</td>
+<td>?</td>
+</tr>
+</tbody>
+</table>
+<p>The three observed counts are the matcher’s, not the truth’s: they come from the estimated linkage of the next section, which is why they sum to a union of 2,825 rather than the 2,686 the labels give. Reconciling those two numbers is the subject of the last section — for now, note only that <img src="https://latex.codecogs.com/png.latex?n_%7B11%7D"> is something we have to <em>infer</em> before any of this starts.</p>
+<p>Currently we’re only reconciling <img src="https://latex.codecogs.com/png.latex?K=2"> lists, but in general we’d see <img src="https://latex.codecogs.com/png.latex?2%5EK"> different cells for the different possible inclusion patterns. Say each paper is caught by list <img src="https://latex.codecogs.com/png.latex?i"> independently with probability <img src="https://latex.codecogs.com/png.latex?%5Cpi_i">, the same for every paper. Then the probability of landing in a specific cell of the table is given by <img src="https://latex.codecogs.com/png.latex?K"> independent coin flips. Its expected size is a product:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmu_%7B%5Cmathbf%20c%7D%20%5C;=%5C;%20N%20%5Cprod_%7Bi%7D%20%5Cpi_i%5E%7Bc_i%7D%5C,(1-%5Cpi_i)%5E%7B1-c_i%7D,%0A%5Cqquad%20%5Cmathbf%20c%20%5Cin%20%5C%7B0,1%5C%7D%5EK%20."></p>
+<p>Take logs, and the product becomes a sum:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Clog%20%5Cmu_%7B%5Cmathbf%20c%7D%0A%5C;=%5C;%20%5Cunderbrace%7B%5Clog%20N%20+%20%5Csum_i%20%5Clog(1-%5Cpi_i)%7D_%7B%5Ctextstyle%20%5Cbeta_0%7D%0A%5C;+%5C;%20%5Csum_i%20c_i%20%5Cunderbrace%7B%5Clog%20%5Cfrac%7B%5Cpi_i%7D%7B1-%5Cpi_i%7D%7D_%7B%5Ctextstyle%20%5Cbeta_i%7D%0A%5C;=%5C;%20%5Cbeta_0%20+%20%5Csum_i%20%5Cbeta_i%20c_i%20."></p>
+<p>This is the log-linear model. <img src="https://latex.codecogs.com/png.latex?%5Cbeta_i"> is list <img src="https://latex.codecogs.com/png.latex?i">’s capture log-odds; <img src="https://latex.codecogs.com/png.latex?%5Cbeta_0"> absorbs the population size along with every list’s chance of missing. The unseen cell is what we see at <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20c%20=%20%5Cmathbf%200">, so <img src="https://latex.codecogs.com/png.latex?%5Clog%0A%5Cmu_%7B%5Cmathbf%200%7D%20=%20%5Cbeta_0">.</p>
+<section id="more-than-two-lists" class="level4">
+<h4 class="anchored" data-anchor-id="more-than-two-lists">More than two lists</h4>
+<p>Independence is usually false. If one bibliographic database indexes a paper, that paper is probably more well known in general, so others will tend to index it too. Conversely, a paper obscure enough to be missed by one index is more likely to be missed by the other. Our model above assumed independence, but we can account for this positive dependence by adding a column that is the product of two capture indicators:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Clog%20%5Cmu_%7B%5Cmathbf%20c%7D%20%5C;=%5C;%20%5Cbeta_0%20+%20%5Csum_i%20%5Cbeta_i%20c_i%0A%5C;+%5C;%20%5Csum_%7Bi%3Cj%7D%20%5Cbeta_%7Bij%7D%5C,%20c_i%20c_j%20%5C;+%5C;%20%5Ccdots"></p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cbeta_%7Bij%7D"> is the log odds ratio between lists <img src="https://latex.codecogs.com/png.latex?i"> and <img src="https://latex.codecogs.com/png.latex?j">: positive means they capture together more often than their separate rates imply.</p>
+<p>Unfortunately, this isn’t an option for our <img src="https://latex.codecogs.com/png.latex?K=2"> case. More generally, what limits how far you can take this is a count of rows against columns. The zero cell is missing, so the table offers <img src="https://latex.codecogs.com/png.latex?2%5EK%20-%201"> observations:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th><img src="https://latex.codecogs.com/png.latex?K"></th>
+<th>observed cells</th>
+<th>independence model</th>
+<th>spare df</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2</td>
+<td>3</td>
+<td>3</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>3</td>
+<td>7</td>
+<td>4</td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<td>4</td>
+<td>15</td>
+<td>5</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>5</td>
+<td>31</td>
+<td>6</td>
+<td>25</td>
+</tr>
+</tbody>
+</table>
+<p>A full interaction set — one column per subset of the lists — would be <img src="https://latex.codecogs.com/png.latex?2%5EK"> columns against <img src="https://latex.codecogs.com/png.latex?2%5EK%20-%201"> rows: one degree of freedom too many. However, if we drop the top one (the <img src="https://latex.codecogs.com/png.latex?K">-way term <img src="https://latex.codecogs.com/png.latex?c_1%20c_2%20%5Ccdots%20c_K">) the remaining <img src="https://latex.codecogs.com/png.latex?2%5EK%20-%201"> columns exactly saturate the observed table. So every identifiable model here omits at least the highest-order interaction, and that omission is what the unseen cell rests on: the fitted surface is extrapolated to <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%20c%20=%20%5Cmathbf%200">.</p>
+</section>
+<section id="the-code" class="level4">
+<h4 class="anchored" data-anchor-id="the-code">The Code</h4>
+<p>We can fit the log linear model with a single call to <code>statsmodels</code>. Assuming an uninformative prior, the posterior distribution on <img src="https://latex.codecogs.com/png.latex?%5Cmu_0"> (the expected number of papers not in any list) will be lognormal, and the true number of papers was sampled Poisson at that rate.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">Interactions <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> Sequence[Sequence[<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">int</span>]]</span>
+<span id="cb1-2"></span>
+<span id="cb1-3"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> design(k: <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">int</span>, interactions: Interactions <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ()):</span>
+<span id="cb1-4">    ind <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ((np.arange(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>k)[:, <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;&gt;</span> np.arange(k)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>).astype(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>)</span>
+<span id="cb1-5">    X <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.column_stack([np.ones(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>k), <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>ind.T,</span>
+<span id="cb1-6">                         <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>(ind[:, t].prod(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> t <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> interactions)])</span>
+<span id="cb1-7">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> X[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>:], X[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]</span>
+<span id="cb1-8">  </span>
+<span id="cb1-9"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> loglinear(</span>
+<span id="cb1-10">    counts: np.ndarray, interactions: Interactions <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> ()</span>
+<span id="cb1-11">) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-&gt;</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">tuple</span>[<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>, np.ndarray]:</span>
+<span id="cb1-12">    X, x0 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> design(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">int</span>(np.log2(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(counts) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)), interactions)</span>
+<span id="cb1-13">    res <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> sm.GLM(counts, X, family<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>sm.families.Poisson()).fit()</span>
+<span id="cb1-14">    cov <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> res.cov_params() </span>
+<span id="cb1-15">    m, v <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> x0 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> res.params, <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>(x0 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> cov <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> x0)</span>
+<span id="cb1-16">    unseen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.exp(m <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> v <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)                       <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># E[mu0]</span></span>
+<span id="cb1-17">    var <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> unseen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> unseen<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> np.expm1(v)           <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># draw + parameter</span></span>
+<span id="cb1-18">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> counts.<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>() <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> unseen, var, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> unseen <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (X <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> (cov <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> x0))</span></code></pre></div></div>
+<p>Three returns: the estimate, its variance with the linkage held fixed, and <img src="https://latex.codecogs.com/png.latex?%5Cpartial%20%5Chat%20N/%5Cpartial%20%5Cmathbf%7Bn%7D">, one entry per observed cell. We’ll use that third value for a delta method later.</p>
+</section>
+</section>
+<section id="first-a-linkage" class="level2">
+<h2 class="anchored" data-anchor-id="first-a-linkage">First, a linkage</h2>
+<p>Before we can infer the unseen cell from the model, we need to figure out <img src="https://latex.codecogs.com/png.latex?n_%7B11%7D">, the overlap. For this we need a matcher. Our matcher from last time had three components:</p>
+<ul>
+<li>We learned a distribution over the parameters <img src="https://latex.codecogs.com/png.latex?%5Ctheta"> of the Gamma distributions characterizing embedding distances between matching or non-matching rows.</li>
+<li>Given an embedding distance between two new rows, we can use Bayes’ rule to find the posterior probability that these rows are a match.</li>
+<li>Given these pairwise posterior probabilities, we can sample from the distribution of linkages by throwing away links that put rows in more than one list.</li>
+</ul>
+<p>One bookkeeping decision makes the rest of this readable. Stack the <img src="https://latex.codecogs.com/png.latex?K"> tables into a single row index, and let <code>source</code> record which list each row came from; a candidate pair is then two integers <code>l[i]</code>, <code>r[i]</code> into that stack. <code>link</code> walks the pairs its <code>accept</code> argument admits, in order, merging clusters whenever no list would be represented twice. It returns the pairs it took and <code>jac</code>, the effect each of those merges had on the table:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Ctexttt%7Bjac%5Bi%5D%7D%20%5C;=%5C;%0A%5Cfrac%7B%5Cpartial%5C,%20%5Cmathbf%7Bn%7D%7D%7B%5Cpartial%5C,(%5Ctext%7Bpair%20%7D%20i%20%5Ctext%7B%20holds%7D)%7D."></p>
+<p>At <img src="https://latex.codecogs.com/png.latex?K%20=%202"> every merge joins two singletons, so every row of <code>jac</code> is <img src="https://latex.codecogs.com/png.latex?(-1,%20-1,%20+1)">: one paper leaves each of the two caught-once cells and one arrives in the overlap. Past two lists the row depends on what the transitive closure has already glued together. <code>cell_counts</code> applies those rows to the all-singletons baseline, each weighted by how much we believe its pair:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> cell_counts(source, jac, p, k):</span>
+<span id="cb2-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> np.bincount(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;&lt;</span> source, minlength<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>k)[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>:] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> jac</span></code></pre></div></div>
+<p>Pass <code>p = 1</code> and you get the counts of one definite linkage, which is what the sampler below does. Pass probabilities and you get expected counts, which is what the delta method will do.</p>
+<p>Given a linkage sample, we can count the observations in each cell and call <code>loglinear</code>. The total variance of our estimator will come from summing over the two sources of error: <img src="https://latex.codecogs.com/png.latex?%0A%5Coperatorname%7BVar%7D(%5Chat%20N)%20%5C;=%5C;%0A%5Cunderbrace%7BE%5Cbig%5B%5Coperatorname%7BVar%7D(%5Chat%20N%20%5Cmid%20%5Ctext%7Blinkage%7D)%5Cbig%5D%7D_%7B%5Ctext%7Bwithin%7D%7D%0A%5C;+%5C;%0A%5Cunderbrace%7B%5Coperatorname%7BVar%7D%5Cbig(E%5B%5Chat%20N%20%5Cmid%20%5Ctext%7Blinkage%7D%5D%5Cbig)%7D_%7B%5Ctext%7Bbetween%7D%7D%20.%0A"> Here’s the code for sampling:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> draw():</span>
+<span id="cb3-2">    theta <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>params,</span>
+<span id="cb3-3">             <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match"</span>: draw_gamma(params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match"</span>], params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match_cov"</span>], rng),</span>
+<span id="cb3-4">             <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch"</span>: draw_gamma(params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch"</span>], params[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch_cov"</span>], rng)}</span>
+<span id="cb3-5">    p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> prob_match_given_candidate_dist(dist, theta, prior_logit)</span>
+<span id="cb3-6">    jac, taken <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> link(l, r, rng.random(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(p)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> p, source, k)</span>
+<span id="cb3-7">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> loglinear(cell_counts(source, jac, np.ones(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(taken)), k),</span>
+<span id="cb3-8">                     interactions)[:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]   <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># estimate and within-variance</span></span>
+<span id="cb3-9"></span>
+<span id="cb3-10">ests, vars_ <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> np.array([draw() <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(draws)]).T</span></code></pre></div></div>
+<p>Each draw returns an estimate and that draw’s within-variance. The sample variance of the estimates is <em>between</em>; the mean of the per-draw variances is <em>within</em>. 500 draws over both tables whole:</p>
+<table class="caption-top table">
+<tbody>
+<tr class="odd">
+<td>mean <img src="https://latex.codecogs.com/png.latex?%5Chat%20N"></td>
+<td>2886.51</td>
+</tr>
+<tr class="even">
+<td>within</td>
+<td>77.73</td>
+</tr>
+<tr class="odd">
+<td>between</td>
+<td>468.39</td>
+</tr>
+<tr class="even">
+<td>total</td>
+<td>546.12 → <strong>SE 23.37</strong></td>
+</tr>
+<tr class="odd">
+<td>95% of draws</td>
+<td>[2855.1, 2934.9]</td>
+</tr>
+</tbody>
+</table>
+<p>The linkage contributes 86% of the variance. The log-linear model is the small print; not knowing who matches whom is the error bar.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://samanklesaria.github.io/posts/capture_recapture/fig_cr_posterior.png" class="img-fluid figure-img"></p>
+<figcaption>500 sampled population estimates, the delta method’s normal curve, and the two reference points</figcaption>
+</figure>
+</div>
+<p><em>The sampled linkages, with the analytic answer from the next section drawn over them. The two agree; neither is anywhere near the 2,686 papers the lists jointly know about, which is the subject of the last section. The sampled distribution is lumpier than the curve because a draw changes the overlap by whole matches, and it leans right because <img src="https://latex.codecogs.com/png.latex?%5Chat%20N"> is convex in the matcher’s parameters.</em></p>
+</section>
+<section id="the-delta-method" class="level2">
+<h2 class="anchored" data-anchor-id="the-delta-method">The delta method</h2>
+<p>Sampling takes time. What might a fast approximation look like?</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Chat%20N"> is a smooth function of the cell counts, so if we know the covariance of the counts we can push it through a first-order expansion:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(%5Chat%20N)%20%5C;%5Capprox%5C;%0A%5Cmathbf%7Bg%7D%5E%5Ctop%20%5Coperatorname%7BCov%7D(%5Cmathbf%7Bn%7D)%5C,%20%5Cmathbf%7Bg%7D,%0A%5Cqquad%20%5Cmathbf%7Bg%7D%20=%20%5Cfrac%7B%5Cpartial%20%5Chat%20N%7D%7B%5Cpartial%20%5Cmathbf%7Bn%7D%7D%20."></p>
+<p>The gradient comes out of the GLM. Since <img src="https://latex.codecogs.com/png.latex?%5Chat%20N%20=%20%5Csum_c%20n_c%20+%20e%5E%7Bx_0%5E%5Ctop%0A%5Cbeta%7D"> and the Poisson score is <img src="https://latex.codecogs.com/png.latex?X%5E%5Ctop(%5Cmathbf%7Bn%7D%20-%20%5Cboldsymbol%5Cmu)%20=%200">, we have <img src="https://latex.codecogs.com/png.latex?%5Cpartial%5Cbeta/%5Cpartial%5Cmathbf%7Bn%7D%20=%20(X%5E%5Ctop%20W%20X)%5E%7B-1%7D%20X%5E%5Ctop">, so</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmathbf%7Bg%7D%20%5C;=%5C;%20%5Cmathbf%7B1%7D%20+%20n_%7B00%7D%5C,%20X%20(X%5E%5Ctop%20W%20X)%5E%7B-1%7D%20x_0%0A%5C;=%5C;%20%5Cbig(1.1008,%5C;%201.2558,%5C;%200.9743%5Cbig),"></p>
+<p>which at <img src="https://latex.codecogs.com/png.latex?K%20=%202"> is just <img src="https://latex.codecogs.com/png.latex?%5Cbig(1%20+%20%5Ctfrac%7Bn_%7B00%7D%7D%7Bn_%7B10%7D%7D,%5C,%201%20+%0A%5Ctfrac%7Bn_%7B00%7D%7D%7Bn_%7B01%7D%7D,%5C,%201%20-%20%5Ctfrac%7Bn_%7B00%7D%7D%7Bn_%7B11%7D%7D%5Cbig)"> — losing a match from the overlap <em>raises</em> the estimate, which is the sign of that third entry and the whole mechanism of the method.</p>
+<p>That leaves <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BCov%7D(%5Cmathbf%7Bn%7D)">, and here the sampler’s freedom has to be given up. Sampling never needs to name the candidates in play: each draw re-runs <code>link</code> and lets the winners fall out. A closed form cannot do that — differentiating requires one fixed set of pairs to differentiate with respect to. So we take the <a href="../generative_matching/matching.html#getting-the-probability-back">worst-case skeleton from part two</a>: run <code>link</code> once with every candidate accepted, keep the pairs that survive, and treat each as an independent <img src="https://latex.codecogs.com/png.latex?%5Ctext%7BBernoulli%7D(p_i)">.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">jac, taken <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> link(l, r, np.ones(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">len</span>(p), <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">bool</span>), source, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb4-2">counts <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> cell_counts(source, jac, p[taken], <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div></div>
+<p>This is the same approximation part two used to recover interpretable marginals, doing a second job here. There it bought a readable probability column; here it buys a differentiable object. Now the counts are random only through which of those pairs hold, and a single pair’s effect on the table is one row of <code>jac</code>:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cfrac%7B%5Cpartial%20%5Cmathbf%7Bn%7D%7D%7B%5Cpartial(%5Ctext%7Bpair%20%7D%20i)%7D%20=%20(-1,%20-1,%20+1)."></p>
+<p>A pair that moves all three cells at once is a rank-one covariance. That movement is exactly a row of <code>jac</code> — the same increments used to build the expected counts, now read as derivatives. For <img src="https://latex.codecogs.com/png.latex?K"> lists the row is whatever that merge did to the table. So:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BCov%7D(%5Cmathbf%7Bn%7D)%20=%20J%5E%5Ctop%20%5Coperatorname%7BDiag%7D%5Cbig(p(1-p)%5Cbig)%20J,%0A%5Cqquad%0A%5Coperatorname%7BVar%7D(%5Chat%20N)%20=%20%5Csum_i%20p_i(1-p_i)%5C,(%5Cmathbf%7Bg%7D%5E%5Ctop%20J_i)%5E2%20."></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> linkage_var(jac, p, grad):</span>
+<span id="cb5-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>((p <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p)) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> (jac <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> grad)<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div></div>
+<p>Running the numbers by hand: <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%7Bg%7D%5E%5Ctop(-1,-1,1)%20=%20-1.3823">, squared is <img src="https://latex.codecogs.com/png.latex?1.911">, and the 2,205 skeleton pairs contribute <img src="https://latex.codecogs.com/png.latex?%5Csum_i%20p_i(1-p_i)%20=%2061.68"> Bernoulli variances between them, for <img src="https://latex.codecogs.com/png.latex?117.8"> — against the fixed-<img src="https://latex.codecogs.com/png.latex?%5Ctheta"> sampler’s <img src="https://latex.codecogs.com/png.latex?110.3">.</p>
+<p>So far we’ve taken <img src="https://latex.codecogs.com/png.latex?p"> as given. It is not. It is <img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7Bexpit%7D"> of a log-likelihood ratio between two gamma fits, each a two-parameter MLE on a censored sample of distances:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 15%">
+<col style="width: 8%">
+<col style="width: 11%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>fit</th>
+<th>shape</th>
+<th>scale</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> shape</th>
+<th>sd <img src="https://latex.codecogs.com/png.latex?%5Clog"> scale</th>
+<th>corr</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>match</td>
+<td>20.68</td>
+<td>0.01316</td>
+<td>0.034</td>
+<td>0.034</td>
+<td><img src="https://latex.codecogs.com/png.latex?-0.988"></td>
+</tr>
+<tr class="even">
+<td>non-match</td>
+<td>11.28</td>
+<td>0.05915</td>
+<td>0.303</td>
+<td>0.516</td>
+<td><img src="https://latex.codecogs.com/png.latex?-0.991"></td>
+</tr>
+</tbody>
+</table>
+<p>Those standard deviations are a Laplace approximation. Under a flat prior on <img src="https://latex.codecogs.com/png.latex?%5Ctheta%20=%20%5Clog(%5Ctext%7Bshape%7D,%20%5Ctext%7Bscale%7D)"> the posterior is the truncated likelihood itself, and its Laplace approximation is <img src="https://latex.codecogs.com/png.latex?N(%5Chat%5Ctheta,%20H%5E%7B-1%7D)"> with <img src="https://latex.codecogs.com/png.latex?H"> the negative log-likelihood’s Hessian at the MLE.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">hess <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> approx_fprime(best.x, <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">lambda</span> u: approx_fprime(u, nll, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-4</span>), <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-4</span>)</span>
+<span id="cb6-2"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> gamma(shape, scale<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>scale), np.linalg.inv((hess <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> hess.T) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div></div>
+<p>Now the chain rule. The counts depend on <img src="https://latex.codecogs.com/png.latex?%5Ctheta"> through <img src="https://latex.codecogs.com/png.latex?p">, and <img src="https://latex.codecogs.com/png.latex?%5Chat%20N"> depends on the counts through <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%7Bg%7D"> — and <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%7Bw%7D%20=%20J%5Cmathbf%7Bg%7D"> is already everything downstream of <img src="https://latex.codecogs.com/png.latex?p">, the same vector whose squared entries carried the Bernoulli variance. So <img src="https://latex.codecogs.com/png.latex?%5Cpartial%20%5Chat%20N%20/%20%5Cpartial%0A%5Ctheta"> is the gradient of the scalar <img src="https://latex.codecogs.com/png.latex?%5Cmathbf%7Bw%7D%5E%5Ctop%20p(%5Ctheta)">, four finite differences and no new algebra:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> n_hat(v):</span>
+<span id="cb7-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> w <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> prob_match_given_candidate_dist(</span>
+<span id="cb7-3">        dist, {<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">**</span>params, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"match"</span>: gamma_from_log(v[:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]),</span>
+<span id="cb7-4">               <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nomatch"</span>: gamma_from_log(v[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>:])}, prior_logit)</span>
+<span id="cb7-5"></span>
+<span id="cb7-6">g <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> approx_fprime(u, n_hat, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e-5</span>)</span>
+<span id="cb7-7"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">float</span>(g <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> cov <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@</span> g)</span></code></pre></div></div>
+<p>The two fits are independent samples, so their covariances stack block diagonally, and the answer is <img src="https://latex.codecogs.com/png.latex?77.2">.</p>
+<section id="the-within-term" class="level3">
+<h3 class="anchored" data-anchor-id="the-within-term">The within term</h3>
+<p>The within term comes from the same GLM, and it is two things:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Coperatorname%7BVar%7D(%5Chat%20N%20%5Cmid%20%5Ctext%7Blinkage%7D)%20%5C;=%5C;%0A%5Cunderbrace%7B%5Cmu_%7B00%7D%7D_%7B%5Ctext%7Bthe%20draw%7D%7D%20%5C;+%5C;%0A%5Cunderbrace%7B%5Cmu_%7B00%7D%5E2%5C,(e%5E%7Bv%7D%20-%201)%7D_%7B%5Cbeta%5Ctext%7B's%20posterior%7D%7D,%0A%5Cqquad%20v%20=%20x_0%5E%5Ctop%20%5Coperatorname%7BCov%7D(%5Cbeta)%5C,%20x_0%20=%200.0071,"></p>
+<p>which is <img src="https://latex.codecogs.com/png.latex?53.56%20+%2020.55%20=%2074.11">. The second piece is the familiar delta-method answer, <img src="https://latex.codecogs.com/png.latex?n_%7B00%7D%5E2(1/n_%7B10%7D%20+%201/n_%7B01%7D%20+%201/n_%7B11%7D)%20=%2020.48">, up to the lognormal’s curvature. The first piece says that even a perfectly known rate <img src="https://latex.codecogs.com/png.latex?%5Cmu_%7B00%7D"> leaves the <em>count</em> of uncaught papers random: the unseen cell is a Poisson draw, and at 53 papers its own noise is bigger than the uncertainty in the rate.</p>
+</section>
+<section id="both-methods-side-by-side" class="level3">
+<h3 class="anchored" data-anchor-id="both-methods-side-by-side">Both methods, side by side</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th><img src="https://latex.codecogs.com/png.latex?%5Chat%20N"></th>
+<th>SE</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>delta method</td>
+<td>2878.93</td>
+<td>16.41</td>
+</tr>
+<tr class="even">
+<td>Monte Carlo</td>
+<td>2886.51</td>
+<td>23.37</td>
+</tr>
+</tbody>
+</table>
+
+
+</section>
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <guid>https://samanklesaria.github.io/posts/capture_recapture/capture_recapture.html</guid>
+  <pubDate>Thu, 10 Dec 2026 06:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Entity matching, part two: a model behind the threshold</title>
   <link>https://samanklesaria.github.io/posts/generative_matching/matching.html</link>
@@ -373,7 +943,7 @@ font-style: inherit;">2</span>)</span></code></pre></div></div>
 </section>
 <section id="one-row-one-partner" class="level2">
 <h2 class="anchored" data-anchor-id="one-row-one-partner">One row, one partner</h2>
-<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. A DBLP paper has at most one ACM counterpart, but two ACM rows can each clear 0.5 against it, and a per-pair threshold takes both. The constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
+<p>The model scores each pair on its own, which lets it accept two pairs that cannot both be true. This constraint is a property of the tables, not of the score, so it has to be imposed afterwards.</p>
 <p>The cheap way to impose it is greedy: walk the candidates best first and take a pair only if neither of its rows is already spoken for.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><span class="kw" style="color: #003B4F;
 background-color: null;
@@ -476,61 +1046,30 @@ font-style: inherit;">=</span> cand[taken]</span></code></pre></div></div>
 <p>A candidate over the threshold whose rows a better pair already claimed is a predicted non-match, so the rates below are scored on <code>pred</code>, not on the threshold alone.</p>
 <section id="getting-the-probability-back" class="level3">
 <h3 class="anchored" data-anchor-id="getting-the-probability-back">Getting the probability back</h3>
-<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, which is all part three needs, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
+<p>Unfortunately, this greedy matching step costs us something. <code>p</code> is a per-pair quantity. The greedy result is not: it is a function of the whole sorted array. Two pairs with the same <code>p</code> can have very different fates depending on what else is in their blocks. You can still <em>sample</em> linkages, but you can no longer point at a row of the output and read off what the model thinks. The pair-level number is now answering a question nobody asked — <em>would these two match if neither had competition</em> — and the question the pipeline actually answers is the marginal</p>
 <p><img src="https://latex.codecogs.com/png.latex?q_i%20%5C;=%5C;%20P(%5Ctext%7Bpair%20%7D%20i%20%5Cin%20%5Ctext%7Blinkage%7D),"></p>
-<p>which is a perfectly well defined property of the model with the one-to-one rule attached. There’s two ways to get it.</p>
-<p><strong>Sample the linkage.</strong> <code>link</code> is already a sampler: draw <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Baccept%7D%20%5Csim%20%5Ctext%7BBernoulli%7D(p)">, run it, and count how often each candidate comes back in <code>taken</code>.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1">hits <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> np.zeros(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(p))</span>
-<span id="cb10-2"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> _ <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">range</span>(draws):</span>
-<span id="cb10-3">    hits[link(l, r, rng.random(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">len</span>(p)) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&lt;</span> p, source, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]] <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span></span>
-<span id="cb10-4">q <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> hits <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> draws</span></code></pre></div></div>
-<p><strong>Mean field, in one pass.</strong> The sampler costs a few seconds and gives you noise; the structure it is averaging over is simple enough to write down. Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
+<p>which is a perfectly well defined property of the model with the one-to-one rule attached. We can correct for this, but only approximately. The marginal factors as</p>
+<p><img src="https://latex.codecogs.com/png.latex?q_i%20%5C;=%5C;%20p_i%20%5Ccdot%20F_i,%20%5Cqquad%0AF_i%20=%20P(%5Ctext%7Bboth%20rows%20of%20%7D%20i%20%5Ctext%7B%20still%20free%20at%20step%20%7D%20i),"></p>
+<p>The <img src="https://latex.codecogs.com/png.latex?F_i"> is the hard part. So far, I’ve thought of two different ways to approximate it.</p>
+<p><strong>Mean field, in one pass.</strong> Our greedy approach takes a pair iff it fires and both its rows are still free, so walking the same best-first order,</p>
 <p><img src="https://latex.codecogs.com/png.latex?q_i%20%5C;=%5C;%20p_i%20%5Ccdot%20P(l_i%20%5Ctext%7B%20free%7D)%20%5Ccdot%20P(r_i%20%5Ctext%7B%20free%7D),%0A%5Cqquad%20P(%5Ctext%7Brow%20free%7D)%20=%20%5Cprod_%7Bj%20%3C%20i,%5C%20j%20%5Cni%20%5Ctext%7Brow%7D%7D%20(1%20-%20q_j),"></p>
 <p>each row’s product being over the better pairs that already wanted it. Carry that per row and the whole thing is one sweep:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><span class="kw" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">def</span> marginals(l, r, p, n_rows):</span>
-<span id="cb11-2">    <span class="co" style="color: #5E5E5E;
+<span id="cb10-2">    <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">"""Mean-field marginal P(pair is in the linkage), one pass, best first."""</span></span>
-<span id="cb11-3">    free <span class="op" style="color: #5E5E5E;
+<span id="cb10-3">    free <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> np.ones(n_rows)</span>
-<span id="cb11-4">    q <span class="op" style="color: #5E5E5E;
+<span id="cb10-4">    q <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> np.empty(<span class="bu" style="color: null;
 background-color: null;
 font-style: inherit;">len</span>(p))</span>
-<span id="cb11-5">    <span class="cf" style="color: #003B4F;
+<span id="cb10-5">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">for</span> i, (li, ri) <span class="kw" style="color: #003B4F;
@@ -541,32 +1080,36 @@ background-color: null;
 font-style: inherit;">enumerate</span>(<span class="bu" style="color: null;
 background-color: null;
 font-style: inherit;">zip</span>(l, r)):</span>
-<span id="cb11-6">        q[i] <span class="op" style="color: #5E5E5E;
+<span id="cb10-6">        q[i] <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> p[i] <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*</span> free[li] <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*</span> free[ri]</span>
-<span id="cb11-7">        free[li] <span class="op" style="color: #5E5E5E;
+<span id="cb10-7">        free[li] <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*=</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span> q[i]</span>
-<span id="cb11-8">        free[ri] <span class="op" style="color: #5E5E5E;
+<span id="cb10-8">        free[ri] <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*=</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span> q[i]</span>
-<span id="cb11-9">    <span class="cf" style="color: #003B4F;
+<span id="cb10-9">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">return</span> q</span></code></pre></div></div>
 <p>The approximation is treating “left row free” and “right row free” as independent, which they are not — a pair that failed leaves <em>both</em> its rows free at once.</p>
+<p><strong>Assume the worst case</strong>. Run the greedy procedure assuming that all the pairwise-match Bernoullis came out <img src="https://latex.codecogs.com/png.latex?1">. Let <img src="https://latex.codecogs.com/png.latex?S"> be the set of matches you get. Then approximate <img src="https://latex.codecogs.com/png.latex?F_i"> as</p>
+<p><img src="https://latex.codecogs.com/png.latex?F_i%20%5C;%5Capprox%5C;%20%5Cmathbb%7B1%7D%5B%5C,i%20%5Cin%20S%5C,%5D%20%5C;=%5C;%0A%5Cbegin%7Bcases%7D%0A1%20&amp;%20%5Ctext%7Bat%20%7D%20Z%20%5Cequiv%201%20%5Ctext%7B%20the%20rows%20were%20free%7D%20%5C%5C%0A0%20&amp;%20%5Ctext%7Bat%20%7D%20Z%20%5Cequiv%201%20%5Ctext%7B%20they%20were%20already%20claimed,%7D%0A%5Cend%7Bcases%7D"></p>
+<p>A pair that survived the all-accepted walk is treated as having no competition; one that lost is treated as impossible.</p>
+<p>This is a crude approximation, but generalizes much better when you’re matching more than two datasets.</p>
 </section>
 </section>
 <section id="results" class="level2">
@@ -621,7 +1164,7 @@ font-style: inherit;">return</span> q</span></code></pre></div></div>
 <p>Every false positive the per-pair threshold had was a duplicate claim: the one-to-one rule removes all of them, on all three datasets. It costs a little TPR on Abt-Buy, where blocks hold up to 8 candidates and the arbitration sometimes picks the wrong one.</p>
 <p>The ordering matches the literature, and the headline numbers are a shade under the threshold matcher from last time — on these datasets the extra machinery does not buy accuracy. What it buys is the probability column. Cost-wise, nothing has changed: no gradient ever flows. Embedding ~5000 rows takes about a minute on a laptop CPU, and everything after that is a KD-tree query and a two-parameter fit.</p>
 <p>The complete parameter set for DBLP-ACM:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1">{<span class="st" style="color: #20794D;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1">{<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">'match'</span>:   {<span class="st" style="color: #20794D;
 background-color: null;
@@ -632,7 +1175,7 @@ background-color: null;
 font-style: inherit;">'scale'</span>: <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.01316</span>},</span>
-<span id="cb12-2"> <span class="st" style="color: #20794D;
+<span id="cb11-2"> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">'nomatch'</span>: {<span class="st" style="color: #20794D;
 background-color: null;
@@ -643,12 +1186,12 @@ background-color: null;
 font-style: inherit;">'scale'</span>: <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.05915</span>},</span>
-<span id="cb12-3"> <span class="st" style="color: #20794D;
+<span id="cb11-3"> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">'matches_per_left'</span>: <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.850</span>,</span>
-<span id="cb12-4"> <span class="st" style="color: #20794D;
+<span id="cb11-4"> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">'dist_thresh'</span>: <span class="fl" style="color: #AD0000;
 background-color: null;
@@ -661,7 +1204,7 @@ font-style: inherit;">0.529</span>}</span></code></pre></div></div>
 <section id="the-densities-are-fit-to-censored-samples" class="level3">
 <h3 class="anchored" data-anchor-id="the-densities-are-fit-to-censored-samples">The densities are fit to censored samples</h3>
 <p>Both gammas are fit to blocked candidates, so the sample is truncated at <code>dist_thresh</code> by construction. Matching raw moments reads that truncation as a real shape. Hence the second term of <code>ll</code> in <code>fit_gamma</code>,</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1">ll <span class="op" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1">ll <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> fit.logpdf(dist).<span class="bu" style="color: null;
 background-color: null;
@@ -697,11 +1240,11 @@ font-style: inherit;">*</span> fit.logcdf(thresh)</span></code></pre></div></div
 <p>Substituting <img src="https://latex.codecogs.com/png.latex?%5Chat%20m%20=%20%5Clambda%20n_A">:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cboxed%7B%5C;%5Cpi%20%5C;=%5C;%20%5Cfrac%7B%5Crho%5C,%20%5Clambda%5C,%20n_A%7D%7Bn_C%7D%5C;%7D"></p>
 <p>with <img src="https://latex.codecogs.com/png.latex?%5Clambda"> from train, and <img src="https://latex.codecogs.com/png.latex?%5Crho">, <img src="https://latex.codecogs.com/png.latex?n_A">, <img src="https://latex.codecogs.com/png.latex?n_C"> all known for whatever tables are being scored. In code:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><span class="kw" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">def</span> block_prior_logit(params, a, b, n_cand):</span>
-<span id="cb14-2">    expected <span class="op" style="color: #5E5E5E;
+<span id="cb13-2">    expected <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> params[<span class="st" style="color: #20794D;
 background-color: null;
@@ -710,7 +1253,7 @@ background-color: null;
 font-style: inherit;">*</span> a.height <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*</span> RECALL</span>
-<span id="cb14-3">    <span class="cf" style="color: #003B4F;
+<span id="cb13-3">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">return</span> logit(np.clip(expected <span class="op" style="color: #5E5E5E;
@@ -802,7 +1345,7 @@ font-style: inherit;">1e-9</span>))</span></code></pre></div></div>
 </tbody>
 </table>
 <p>— by a factor of 6.4 for the match fit. Anything downstream that quotes the diagonal of this covariance and discards the off-diagonal is not being conservative, it is wrong by the full width of the ridge.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1">fits <span class="op" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1">fits <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> {m: fit_gamma(...) <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -815,7 +1358,7 @@ background-color: null;
 font-style: inherit;">True</span>, <span class="va" style="color: #111111;
 background-color: null;
 font-style: inherit;">False</span>)}</span>
-<span id="cb15-2"><span class="cf" style="color: #003B4F;
+<span id="cb14-2"><span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">return</span> {<span class="st" style="color: #20794D;
@@ -831,7 +1374,7 @@ background-color: null;
 font-style: inherit;">False</span>][<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span>],</span>
-<span id="cb15-3">        <span class="st" style="color: #20794D;
+<span id="cb14-3">        <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"match"</span>: fits[<span class="va" style="color: #111111;
 background-color: null;
@@ -10360,512 +10903,6 @@ font-style: inherit;">=</span> attention(q, k, v)</span></code></pre></div></div
   <guid>https://samanklesaria.github.io/posts/books.html</guid>
   <pubDate>Thu, 21 Aug 2025 05:00:00 GMT</pubDate>
   <media:content url="https://upload.wikimedia.org/wikipedia/commons/3/39/Noto_Emoji_v2.034_1f4da.svg" medium="image" type="image/svg+xml"/>
-</item>
-<item>
-  <title>Frequentist Sample Size Estimation</title>
-  <link>https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation.html</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>In the previous post, I showed a Bayesian method of sample size estimation for A/B/n testing. This post goes over the more conventional frequentist method.</p>
-<p>As before, here’s the context. Say we’re trying to test which variant of an email message generates the highest response rate. We consider <img src="https://latex.codecogs.com/png.latex?k"> different messages and send out <img src="https://latex.codecogs.com/png.latex?n"> emails for each message. After we wait for responses, we should be able to tell which message yielded the highest response rate as long as we set <img src="https://latex.codecogs.com/png.latex?n"> high enough. But we generally can’t send out too many messages: say we’re capped at <img src="https://latex.codecogs.com/png.latex?N"> total. How do we choose the highest <img src="https://latex.codecogs.com/png.latex?k"> that still allows us to confidently pick which message got the highest response rate?</p>
-<section id="frequentist-two-arm-estimation" class="level2">
-<h2 class="anchored" data-anchor-id="frequentist-two-arm-estimation">Frequentist Two-Arm Estimation</h2>
-<p>If we only have two messages (or ‘arms’ in the standard terminology), we might naively use a t-test to see if the observed difference in mean response rates <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D"> was statistically significant. Let <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Csigma%7D"> be the pooled standard deviation. Then if the true difference in mean response rates <img src="https://latex.codecogs.com/png.latex?%5Cdelta"> is zero (the null hypothesis), <img src="https://latex.codecogs.com/png.latex?t%20=%20%5Cfrac%7B%5Csqrt%7Bn%7D%5Chat%7B%5Cdelta%7D%7D%7B%5Csqrt%7B2%7D%5Chat%7B%5Csigma%7D%7D"> will be T distributed with <img src="https://latex.codecogs.com/png.latex?2n-2"> dof. To get a false positive rate of <img src="https://latex.codecogs.com/png.latex?%5Calpha">, we can reject the null hypothesis when <img src="https://latex.codecogs.com/png.latex?t%20%3E%20t_%7B1-%5Calpha%7D"> where <img src="https://latex.codecogs.com/png.latex?t_%7B1-%5Calpha%7D"> gives the <img src="https://latex.codecogs.com/png.latex?1-%5Calpha"> quantile of the Student’s t distribution. Under the alternative hypothesis that <img src="https://latex.codecogs.com/png.latex?%5Cdelta%20=%20%5Cdelta_0%20%3E%200">, <img src="https://latex.codecogs.com/png.latex?t"> will actually come from a non-central t distribution (ignoring the differences in arm variance). We can see this because <img src="https://latex.codecogs.com/png.latex?%5Csqrt%7Bn%7D(%5Chat%7B%5Cdelta%7D%20-%20%5Cdelta_0)/%5Csqrt%7B2%7D%5Csigma"> comes from a standard normal distribution, so <img src="https://latex.codecogs.com/png.latex?%5Csqrt%7Bn%7D%5Chat%7B%5Cdelta%7D/%5Csqrt%7B2%7D%5Csigma"> is normal with mean <img src="https://latex.codecogs.com/png.latex?%5Cdelta_0%20%5Csqrt%7Bn%7D">. This means that the power of our test will be the survival function of a <img src="https://latex.codecogs.com/png.latex?2n-2"> degree non-central T distribution with noncentrality parameter <img src="https://latex.codecogs.com/png.latex?%5Cdelta_0%20%5Csqrt%7Bn%7D"> evaluated at <img src="https://latex.codecogs.com/png.latex?t_%7B1-%5Calpha%7D">. We can find the number of samples <img src="https://latex.codecogs.com/png.latex?n"> that produces a desired power <img src="https://latex.codecogs.com/png.latex?%5Cbeta"> with a simple binary search. This calculation is implemented within the <code>statsmodels</code> library as follows:</p>
-<div id="12debd12" class="cell" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> statsmodels.stats <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> power</span>
-<span id="cb1-2"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> scipy.optimize <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> brentq</span>
-<span id="cb1-3"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">from</span> scipy <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> stats</span>
-<span id="cb1-4"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> pandas <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> pd</span>
-<span id="cb1-5"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> numpy <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> np</span>
-<span id="cb1-6"><span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">import</span> seaborn <span class="im" style="color: #00769E;
-background-color: null;
-font-style: inherit;">as</span> sns</span>
-<span id="cb1-7">sns.set_theme()</span></code></pre></div></div>
-</div>
-<div id="242d0b10" class="cell" data-execution_count="2">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">powers <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.85</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.9</span>]</span></code></pre></div></div>
-</div>
-<div id="57391aa3" class="cell" data-execution_count="3">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">freq_df_t <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> pd.concat([pd.DataFrame({</span>
-<span id="cb3-2">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>: [<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> power.tt_ind_solve_power(effect_size<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>delta, alpha<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>alpha, power<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>p, alternative<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'larger'</span>) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> p <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> powers],</span>
-<span id="cb3-3">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'power'</span>: powers, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>: delta, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>: alpha})</span>
-<span id="cb3-4">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> delta <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.015</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.02</span>]</span>
-<span id="cb3-5">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> alpha <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.15</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>]], ignore_index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>)</span></code></pre></div></div>
-</div>
-<div id="0e1d1384" class="cell" data-execution_count="4">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> sns.relplot(data<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>freq_df_t, x<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'power'</span>, y<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>, hue<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>, col<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>, kind<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'line'</span>).axes.ravel():</span>
-<span id="cb4-2">    ax.set_xticks(powers)</span></code></pre></div></div>
-<div class="cell-output cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation_files/figure-html/cell-5-output-1.png" width="1518" height="464" class="figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>This suggests we’d need a truly massive number of samples! Fortunately, things aren’t as bad as they seem. We can use a Z-test instead.</p>
-<p>Say response rates are <img src="https://latex.codecogs.com/png.latex?%5Ctheta_0"> and <img src="https://latex.codecogs.com/png.latex?%5Ctheta_1"> with difference <img src="https://latex.codecogs.com/png.latex?%5Cdelta">. The difference of observed arm means <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D"> will be approximately normal around <img src="https://latex.codecogs.com/png.latex?%5Cdelta"> with variance <img src="https://latex.codecogs.com/png.latex?%5Cfrac%7B%5Ctheta_0(1-%5Ctheta_0)%20+%20%5Ctheta_1(1-%5Ctheta_1)%7D%7Bn%7D">. Let <img src="https://latex.codecogs.com/png.latex?%5Csigma_0%5E2%20=2%5Ctheta_0(1-%5Ctheta_0)"> and <img src="https://latex.codecogs.com/png.latex?%5Csigma_1%5E2%20=%5Ctheta_0(1-%5Ctheta_0)%20+%20%5Ctheta_1(1-%5Ctheta_1)">. if <img src="https://latex.codecogs.com/png.latex?%5Cdelta%20=%200"> and we reject when <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D%20%3E%20%5Cfrac%7B%5Csigma_0%7D%7B%5Csqrt%7Bn%7D%7D%20z_%7B1%20-%20%5Calpha%7D">, we’ll have a false positive rate of <img src="https://latex.codecogs.com/png.latex?%5Calpha">. If <img src="https://latex.codecogs.com/png.latex?%5Cdelta%20=%20%5Cdelta_0">, on the other hand, then <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D%20-%20%5Cdelta_0"> will be normal with variance <img src="https://latex.codecogs.com/png.latex?%5Csigma_1%5E2/n">, so rejecting if <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D%20%3E%20%5Cdelta_0%20+%20%5Cfrac%7B%5Csigma_1%7D%7B%5Csqrt%7Bn%7D%7D%20z_%7B1%20-%20%5Cbeta%7D"> would give us power <img src="https://latex.codecogs.com/png.latex?%5Cbeta">. We can choose <img src="https://latex.codecogs.com/png.latex?n"> so that these critical values are the same.</p>
-<p>A little algebra tells us that <img src="https://latex.codecogs.com/png.latex?n%20=%20%5Cfrac%7B(%5Csigma_0%20z_%7B1%20-%20%5Calpha%7D%20-%20%5Csigma_1%20z_%7B1%20-%20%5Cbeta%7D)%5E2%7D%7B%5Cdelta_0%5E2%7D">. Once again, this is already implemented in <code>statsmodels</code>.</p>
-<div id="1a97a4d0" class="cell" data-execution_count="5">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">t <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.04</span></span></code></pre></div></div>
-</div>
-<div id="4cc7b362" class="cell" data-execution_count="6">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">freq_df_z <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> pd.concat([pd.DataFrame({</span>
-<span id="cb6-2">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>: [<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> power.normal_sample_size_one_tail(d, p, alpha,</span>
-<span id="cb6-3">                        std_null<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>np.sqrt(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> t <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>t)),</span>
-<span id="cb6-4">                        std_alternative<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>np.sqrt(t <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>t) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> (t<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span>d)<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> (t<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span>d))))</span>
-<span id="cb6-5">                <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> p <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> powers],</span>
-<span id="cb6-6">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'power'</span>: powers, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>: d, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>: alpha})</span>
-<span id="cb6-7">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> d <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.015</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.02</span>]</span>
-<span id="cb6-8">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> alpha <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.15</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>]], ignore_index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>)</span></code></pre></div></div>
-</div>
-<div id="99a03732" class="cell" data-execution_count="7">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> sns.relplot(data<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>freq_df_z, x<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'power'</span>, y<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>, hue<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>, col<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>, kind<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'line'</span>).axes.ravel():</span>
-<span id="cb7-2">    ax.set_xticks(powers)</span></code></pre></div></div>
-<div class="cell-output cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation_files/figure-html/cell-8-output-1.png" width="1518" height="464" class="figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="frequentist-multi-arm-estimation" class="level2">
-<h2 class="anchored" data-anchor-id="frequentist-multi-arm-estimation">Frequentist Multi-Arm Estimation</h2>
-<p>With more than two arms, we end up testing more than one null hypothesis. Specifically, we’ll want to test the null hypothesis that arm <img src="https://latex.codecogs.com/png.latex?i"> has a higher mean than arm <img src="https://latex.codecogs.com/png.latex?j"> for every pair arms <img src="https://latex.codecogs.com/png.latex?i,j">. We’ll reject this hypothesis when <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta_%7Bi,j%7D%7D%20%3E%20c"> for a specific value of <img src="https://latex.codecogs.com/png.latex?c">. Our family-wise false positive rate <img src="https://latex.codecogs.com/png.latex?1%20-%20%5Calpha"> must now cover the probability that we mistakenly reject any of these tests. If <img src="https://latex.codecogs.com/png.latex?%5Chat%7B%5Cdelta%7D_%7Bi,j%7D%20%3E%20c"> for any <img src="https://latex.codecogs.com/png.latex?i,j">, it will also be true that <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5E%5Cstar%20%3E%20c"> where <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5E%5Cstar"> is the largest observed difference in means between any pair of arms. We can show that <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5E%5Cstar"> follows a known distribution.</p>
-<p>In general, if <img src="https://latex.codecogs.com/png.latex?F"> is a distribution’s cdf, the joint probability that each of <img src="https://latex.codecogs.com/png.latex?k"> independent draws from the distribution are between <img src="https://latex.codecogs.com/png.latex?a"> and <img src="https://latex.codecogs.com/png.latex?a+%5Cdelta"> is given by <img src="https://latex.codecogs.com/png.latex?(F(a%20+%20%5Cdelta)%20-%20F(a))%5Ek">. This makes the density at <img src="https://latex.codecogs.com/png.latex?a"> given by <img src="https://latex.codecogs.com/png.latex?k%20f(a)(F(a%20+%20%5Cdelta)%20-%20F(a))%5E%7Bk-1%7D">. We want to integrate over all <img src="https://latex.codecogs.com/png.latex?a">: <img src="https://latex.codecogs.com/png.latex?%5Cint_%7B-%5Cinfty%7D%5E%5Cinfty%20k%20f(a)(F(a%20+%20%5Cdelta)%20-%20F(a))%5E%7Bk-1%7D%5C,%20da">.</p>
-<p>This distribution over the largest difference within <img src="https://latex.codecogs.com/png.latex?k"> samples is known as the <em>Studentized range distribution</em> when <img src="https://latex.codecogs.com/png.latex?F"> is the cdf of a Student’s t distribution. This is built into <code>scipy</code>! And because a normal distribution is just a Student’s t distribution with infinite degrees of freedom, this covers a largest difference between normal samples as well, which I’ll refer to as a <em>range distribution</em>.</p>
-<p>Say each of the per-arm differences are normal with approximately the same variance <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2">. We can reject the null hypothesis that all the inter-arm differences are zero when <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5E%5Cstar%20%3E%20%5Cfrac%7B%5Csigma%7D%7B%5Csqrt%7Bn%7D%7D%20q_%7B1-%5Calpha%7D"> to get a family-wise false positive rate of <img src="https://latex.codecogs.com/png.latex?%5Calpha">, where <img src="https://latex.codecogs.com/png.latex?q_%7B1-%5Calpha%7D"> gives the <img src="https://latex.codecogs.com/png.latex?1-%5Calpha"> quantile of the range distribution. If we also reject when <img src="https://latex.codecogs.com/png.latex?%5Cdelta%5E%5Cstar%20%3E%20%5Cdelta_0%20+%20%20%5Cfrac%7B%5Csigma%7D%7B%5Csqrt%7Bn%7D%7D%20q_%7B1-%5Cbeta%7D">, we’d have power <img src="https://latex.codecogs.com/png.latex?%5Cbeta"> when the true maximum difference is <img src="https://latex.codecogs.com/png.latex?%5Cdelta_0">. Once again, we can solve for when these critical values are equal to find the necessary number of samples; unfortunately the algebra here isn’t built into <code>statsmodels</code>, so we’ll have to do it ourselves.</p>
-<div id="b14890b1" class="cell" data-execution_count="8">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">def</span> range_sample_size(k, theta<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.06</span>, delta<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.015</span>, alpha<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.90</span>, beta<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span>):</span>
-<span id="cb8-2">    q0 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> stats.studentized_range.ppf(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> alpha, k, np.inf)</span>
-<span id="cb8-3">    q1 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> stats.studentized_range.ppf(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> beta, k, np.inf)</span>
-<span id="cb8-4">    theta1 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> theta <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> delta</span>
-<span id="cb8-5">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">return</span> k <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> theta1 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> theta1) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> ((q1 <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> q0) <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> delta)<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">**</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span></span></code></pre></div></div>
-</div>
-<div id="1ddeccf6" class="cell" data-execution_count="9">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1">ks <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>)</span></code></pre></div></div>
-</div>
-<div id="cda3ddd3" class="cell" data-execution_count="10">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1">freq_df_q <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> pd.concat([pd.DataFrame({</span>
-<span id="cb10-2">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>: [range_sample_size(k, delta<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>delta, theta<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>theta, alpha<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>alpha) <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> k <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> ks],</span>
-<span id="cb10-3">    <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'k'</span>: ks, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>: delta, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'theta'</span>: theta, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>: alpha})</span>
-<span id="cb10-4">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> delta <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.015</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.02</span>]</span>
-<span id="cb10-5">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> theta <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.04</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.05</span>]</span>
-<span id="cb10-6">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> alpha <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> [<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.15</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>]], ignore_index<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">True</span>)</span></code></pre></div></div>
-</div>
-<div id="91d08bc3" class="cell" data-execution_count="11">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> ax <span class="kw" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> sns.relplot(data<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>freq_df_q, x<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'k'</span>, y<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'samples'</span>, hue<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'delta'</span>, col<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'theta'</span>, row<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alpha'</span>, kind<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'line'</span>).axes.ravel():</span>
-<span id="cb11-2">    ax.set_xticks(<span class="bu" style="color: null;
-background-color: null;
-font-style: inherit;">list</span>(ks))</span></code></pre></div></div>
-<div class="cell-output cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation_files/figure-html/cell-12-output-1.png" width="1036" height="1424" class="figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-
-
-</section>
-
- ]]></description>
-  <category>statistics</category>
-  <guid>https://samanklesaria.github.io/posts/Frequentist_Sample_Size_Estimation.html</guid>
-  <pubDate>Fri, 15 Aug 2025 05:00:00 GMT</pubDate>
 </item>
 </channel>
 </rss>

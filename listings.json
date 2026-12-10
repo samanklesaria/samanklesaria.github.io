@@ -2,6 +2,7 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/capture_recapture/capture_recapture.html",
       "/posts/generative_matching/matching.html",
       "/posts/entities/matching.html",
       "/posts/survival_map/survival_maps.html",
