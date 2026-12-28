@@ -10,7 +10,7 @@
 <atom:link href="https://samanklesaria.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Dabbling in Data Science</description>
 <generator>quarto-1.8.27</generator>
-<lastBuildDate>Thu, 10 Dec 2026 06:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 10 Dec 2026 05:00:00 GMT</lastBuildDate>
 <item>
   <title>Entity matching, part three: error bars on a population estimate</title>
   <link>https://samanklesaria.github.io/posts/capture_recapture/capture_recapture.html</link>
@@ -579,7 +579,7 @@ font-style: inherit;">@</span> g)</span></code></pre></div></div>
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/capture_recapture/capture_recapture.html</guid>
-  <pubDate>Thu, 10 Dec 2026 06:00:00 GMT</pubDate>
+  <pubDate>Thu, 10 Dec 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Entity matching, part two: a model behind the threshold</title>
@@ -1448,7 +1448,7 @@ font-style: inherit;">1</span>], ...}</span></code></pre></div></div>
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/generative_matching/matching.html</guid>
-  <pubDate>Mon, 07 Dec 2026 06:00:00 GMT</pubDate>
+  <pubDate>Mon, 07 Dec 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Off-the-Shelf Entity Matching</title>
@@ -1617,7 +1617,7 @@ font-style: inherit;">"id"</span>].to_numpy()[best[keep]]})</span></code></pre><
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/entities/matching.html</guid>
-  <pubDate>Sat, 28 Nov 2026 06:00:00 GMT</pubDate>
+  <pubDate>Sat, 28 Nov 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Mapping Process Bottlenecks</title>
@@ -1671,6 +1671,25 @@ font-style: inherit;">"id"</span>].to_numpy()[best[keep]]})</span></code></pre><
 <p>To find <img src="https://latex.codecogs.com/png.latex?P(T%20%3E%20t)">, note that this is just the probability we don’t transition at any intermediate point <img src="https://latex.codecogs.com/png.latex?s">. If <img src="https://latex.codecogs.com/png.latex?Y_s"> is the number of applications in progress we observe at time <img src="https://latex.codecogs.com/png.latex?s"> and <img src="https://latex.codecogs.com/png.latex?d_s"> is the number of applications we observed transitioning at time <img src="https://latex.codecogs.com/png.latex?s">, then the probability of a transition at time <img src="https://latex.codecogs.com/png.latex?s"> given no previous transitions is approximately <img src="https://latex.codecogs.com/png.latex?d_s%20/%20Y_S">. This gives us the Kaplan Meier estimator:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Chat%7BS%7D(t)%20=%20%5Cprod_%7Bs%20%5Cleq%20t%7D(1%20-%20d_s/Y_s)"></p>
 <p>The estimator isn’t perfect, however. In particular, if <img src="https://latex.codecogs.com/png.latex?%5Chat%7BS%7D(T)%20%5Cneq%200"> at last observed time <img src="https://latex.codecogs.com/png.latex?T">, this would estimate <img src="https://latex.codecogs.com/png.latex?E%5BT%5D%20=%20%5Cinfty">. This is why we always find <img src="https://latex.codecogs.com/png.latex?E%5BT%20%5Cland%20%5Ctau%5D"> for some <img src="https://latex.codecogs.com/png.latex?%5Ctau%20%3C%20%5Cinfty">.</p>
+<p>These equations are built into R’s <code>survival</code> package. Calculating the RMST using the Kaplan Meier estimate is as simple as</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(dt, left) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> d)</span>
+<span id="cb1-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summary</span>(fit, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">rmean =</span> tau)</span></code></pre></div></div>
 </section>
 <section id="transition-probabilities" class="level2">
 <h2 class="anchored" data-anchor-id="transition-probabilities">Transition Probabilities</h2>
@@ -1696,31 +1715,48 @@ font-style: inherit;">"id"</span>].to_numpy()[best[keep]]})</span></code></pre><
 <p><img src="https://samanklesaria.github.io/posts/survival_map/plots/dist_shift.png" class="img-fluid" style="width:100.0%"></p>
 <p>To account for this discrepancy, I decided to condition the occupancy estimates by covariates, then average my predictions across true joint covariate distribution for both certification and license applicants.</p>
 </section>
-<section id="conditional-versions-of-the-estimators" class="level2">
-<h2 class="anchored" data-anchor-id="conditional-versions-of-the-estimators">Conditional Versions of the Estimators</h2>
-<p>This is where things could have gotten ugly. Every quantity on the map is a functional of a censored curve, and the obvious way to condition on covariates is to fit a second model of the process — a Cox model per transition, say — and then push the predictions back through all the integrals above. That’s a lot of machinery, and the delta method for the resulting standard errors is a small research project of its own.</p>
-<p>The trick I used instead comes from Andersen and Perme (2010): get rid of the censoring first, then regress. For each applicant, compute the jackknife pseudo-value</p>
-<p><img src="https://latex.codecogs.com/png.latex?%5Ctilde%5Ctheta_m%20=%20n%5Chat%5Ctheta%20-%20(n-1)%5Chat%5Ctheta_%7B(-m)%7D,"></p>
-<p>where <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta"> is whichever functional I care about — restricted mean, branch probability, conditional timing — and <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta_%7B(-m)%7D"> is the same functional refit with observation <img src="https://latex.codecogs.com/png.latex?m"> deleted. The pseudo-values average back to <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta"> by construction, and the remarkable part is that they behave, to first order, like uncensored observations of the quantity. A censored row still gets a number, and that number carries the information the row actually contributed to the curve.</p>
-<p>Once each applicant has a plain number attached to it, the conditional model is just a regression. I ran OLS of the pseudo-values on language, age, log requested capacity and region, and then standardized: multiply the coefficients by the covariate means of the <em>target</em> population rather than the fitted one.</p>
-<p>For the standard errors, OLS’s usual <img src="https://latex.codecogs.com/png.latex?%5Csigma%5E2(X'X)%5E%7B-1%7D"> is wrong twice over. Pseudo-values are badly heteroskedastic by construction — a branch indicator’s residual variance tracks <img src="https://latex.codecogs.com/png.latex?p(1-p)">, and a restricted mean’s grows with the follow-up left — and they aren’t independent across subjects, being leave-one-out perturbations of one shared fit. I used HC1 clustered on applicant id. Jacobsen and Martinussen (2016) point out that this sandwich slightly <em>over</em>estimates the asymptotic variance, since the second-order dependence among pseudo-values reads as extra noise; there’s a correction term, but I decided it wasn’t worth the code.</p>
+<section id="conditional-versions-of-the-transition-time-estimators" class="level2">
+<h2 class="anchored" data-anchor-id="conditional-versions-of-the-transition-time-estimators">Conditional Versions of the Transition Time Estimators</h2>
+<p>To get conditional versions of the estimators, I followed an approach from Andersen and Perme (2010). They showed that to do regression on restricted mean survival times, you can compute jackknife pseudo-values</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Ctilde%5Ctheta_m%20%5Capprox%20%5Chat%5Ctheta%20+%20%5Cmathrm%7BIF%7D_%5Ctheta(s_m)."></p>
+<p>where <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta"> is the Kaplan Meier estimate of <img src="https://latex.codecogs.com/png.latex?E%5BT%20%5Cland%20%5Ctau%5D"> and <img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_%5Ctheta(s_m)"> is the <em>influence function</em> at observation <img src="https://latex.codecogs.com/png.latex?s_m">.</p>
+<p>The influence function is a Gâteaux derivative — the derivative of the functional along the path that contaminates the distribution at a single point,</p>
+<p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_%5Ctheta(s)%20=%20%5Cfrac%7Bd%7D%7Bd%5Cvarepsilon%7D%5C,%5Ctheta%5Cbig((1-%5Cvarepsilon)F%20+%20%5Cvarepsilon%5C,%5Cdelta_s%5Cbig)%5Cbigg%7C_%7B%5Cvarepsilon%20=%200%7D,"></p>
+<p>which is to say: how much does my estimand move if I tip a little extra probability onto an observation at <img src="https://latex.codecogs.com/png.latex?s">?</p>
+<p>The conditional mean of the pseudo-values estimates the conditional restricted mean survival time over the full super-population, so we can use them as if they were uncensored sojourn time observations in ordinary regression.</p>
+<p>Forunately, we don’t need to compute pseudo-values manually. They’re built into R’s <code>survival</code> package:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(dt, left) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> d)</span>
+<span id="cb2-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pseudo</span>(fit, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">times =</span> TAU, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rmst"</span>)</span></code></pre></div></div>
 </section>
 <section id="occupancy-pseudo-values" class="level2">
 <h2 class="anchored" data-anchor-id="occupancy-pseudo-values">Occupancy Pseudo-Values</h2>
-<p>Occupancy needed one extra thought. It’s what a state costs an application over its entire passage, rework loops included, which means its sampling unit is the application, not the sojourn. Applications that never visit the state at all contribute a real zero and have to be kept — drop them and you’ve silently started estimating days per <em>visitor</em>, a different and larger number.</p>
-<p>So when I take the jackknife for occupancy, I leave out one entire application’s trajectory rather than one sojourn row. Working out what that costs meant first looking at how the sojourn-level pseudo-values are computed, which is not what the defining formula suggests.</p>
-<p>Taken literally, <img src="https://latex.codecogs.com/png.latex?%5Ctilde%5Ctheta_m%20=%20N%5Chat%5Ctheta%20-%20(N-1)%5Chat%5Ctheta_%7B(-m)%7D"> asks for <img src="https://latex.codecogs.com/png.latex?N"> refits of the Kaplan-Meier curve, one per deleted sojourn row. Nobody does that, and <code>pseudo()</code> doesn’t either. The useful way to read a pseudo-value is not as a difference of two fits but as the statistic plus one observation’s <em>influence function</em>:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%5Ctilde%5Ctheta_m%20%5Capprox%20%5Chat%5Ctheta%20+%20%5Cmathrm%7BIF%7D_%5Ctheta(s_m)."></p>
-<p>The influence function is a Gâteaux derivative — the derivative of the functional along the path that contaminates the distribution at a single point,</p>
-<p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_%5Ctheta(s)%20=%20%5Cfrac%7Bd%7D%7Bd%5Cvarepsilon%7D%5C,%5Ctheta%5Cbig((1-%5Cvarepsilon)F%20+%20%5Cvarepsilon%5C,%5Cdelta_s%5Cbig)%5Cbigg%7C_%7B%5Cvarepsilon%20=%200%7D,"></p>
-<p>which is to say: how much does my estimand move if I tip a little extra probability onto an observation at <img src="https://latex.codecogs.com/png.latex?s">? Deleting a point is a step of size <img src="https://latex.codecogs.com/png.latex?-1/N"> along exactly that path, which is why the leave-one-out difference and the derivative agree to first order. For the restricted mean of a Kaplan-Meier curve this has a closed form, so one fit yields all <img src="https://latex.codecogs.com/png.latex?N"> influence values at once — <code>residuals(fit, type = "rmst")</code> in R, where <code>survival</code> has already done the differentiating. The empirical influence values sum to zero, so the pseudo-values average back to <img src="https://latex.codecogs.com/png.latex?%5Chat%5Ctheta">, exactly as the deletion version does.</p>
-<p>Now occupancy. Its unit is the application, so the distribution being differentiated is the distribution of whole trajectories, and contamination means tipping extra weight onto one applicant’s entire path <img src="https://latex.codecogs.com/png.latex?x">, all <img src="https://latex.codecogs.com/png.latex?K_x"> of its visits at once. Occupancy factors as <img src="https://latex.codecogs.com/png.latex?O%20=%20VR"> — visits per application times restricted mean sojourn — and the two factors feel the contamination differently.</p>
+<p>We can use the same pseudo-value idea for occupancies, but there’s an extra complication. The sampling unit for occupancies is the application, not the sojourn. So the distribution being differentiated is the distribution of whole trajectories, and contamination means tipping extra weight onto one applicant’s entire path <img src="https://latex.codecogs.com/png.latex?x">, all <img src="https://latex.codecogs.com/png.latex?K_x"> of its visits at once. Occupancy factors as <img src="https://latex.codecogs.com/png.latex?O%20=%20VR"> — visits per application times restricted mean sojourn — and the two factors feel the contamination differently.</p>
 <p><img src="https://latex.codecogs.com/png.latex?V"> is just the mean of the <img src="https://latex.codecogs.com/png.latex?K_x"> which has influence function</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_V(x)%20=%20K_x%20-%20V."></p>
 <p><img src="https://latex.codecogs.com/png.latex?R"> is a functional of distribution of individual sojourn times, not the clustered application-level observations we used for <img src="https://latex.codecogs.com/png.latex?V">. Fortunately, there’s a standard fix for finding the influence function of clustered data: add up the influence functions for everything in the cluster and divide by the average cluster size:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%5Cmathrm%7BIF%7D_R(x)%20=%20%5Cfrac%7B1%7D%7BV%7D%5Csum_%7Bm%20%5Cin%20x%7D%5Cmathrm%7BIF%7D_R(s_m)."></p>
 <p>Finally, we can combine these influence functions with the product rule to get the occupancy pseudo values. <img src="https://latex.codecogs.com/png.latex?%0A%5Cbegin%7Baligned%7D%0Ao_i%20&amp;=%20O%20+%20%5Cmathrm%7BIF%7D_O(x_i)%0A%20%20%20%20%20=%20VR%20+%20R%5C,%5Cmathrm%7BIF%7D_V(x_i)%20+%20V%5C,%5Cmathrm%7BIF%7D_R(x_i)%20%5C%5C%0A%20%20%20%20&amp;=%20VR%20+%20R(K_i%20-%20V)%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%0A%20%20%20%20%20=%20R%5C,K_i%20+%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cmathrm%7BIF%7D_R(s_m)%20%5C%5C%0A%20%20%20%20&amp;=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Cbig(R%20+%20%5Cmathrm%7BIF%7D_R(s_m)%5Cbig)%0A%20%20%20%20%20=%20%5Csum_%7Bm%20%5Cin%20i%7D%5Ctilde%5Ctheta_m.%0A%5Cend%7Baligned%7D%0A"> So the pseudo-value for an application’s occupancy is just the sum of the restricted-mean pseudo-values of its constituent sojourns. An application that never visits the state has an empty sum, which is zero, which is the real zero I needed to keep.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">pv <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">pv <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1735,14 +1771,14 @@ background-color: null;
 font-style: inherit;">"rmst"</span>))  <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># one per sojourn row</span></span>
-<span id="cb1-2">o  <span class="ot" style="color: #003B4F;
+<span id="cb3-2">o  <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">numeric</span>(n)                                          <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># one per application</span></span>
-<span id="cb1-3">agg <span class="ot" style="color: #003B4F;
+<span id="cb3-3">agg <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1751,7 +1787,7 @@ background-color: null;
 font-style: inherit;">match</span>(d<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>id, ids))</span>
-<span id="cb1-4">o[<span class="fu" style="color: #4758AB;
+<span id="cb3-4">o[<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">as.integer</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1760,13 +1796,13 @@ background-color: null;
 font-style: inherit;">&lt;-</span> agg                       <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># non-visitors stay 0</span></span>
-<span id="cb1-5"></span>
-<span id="cb1-6">occupancy <span class="ot" style="color: #003B4F;
+<span id="cb3-5"></span>
+<span id="cb3-6">occupancy <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mean</span>(o)</span>
-<span id="cb1-7">se        <span class="ot" style="color: #003B4F;
+<span id="cb3-7">se        <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1790,7 +1826,7 @@ font-style: inherit;">sqrt</span>(n)</span></code></pre></div></div>
 <p>The last thing I wanted from the map was not a description but a comparison. Suppose that halfway through the study window, someone tries to unclog one of these states — in my made-up data, a randomly chosen half of the certification applicants get something meant to move them out of <code>changes requested for personnel info</code> faster. The natural question is what that bought, and the natural estimator is difference-in-differences: subtract the before-after change in the untreated arm from the before-after change in the treated one, so that whatever else happened to everybody over those months differences away.</p>
 <p>The obstacle is the same one as always. The outcome I care about is the restricted mean sojourn in that state, and no difference-in-differences estimator I know of takes a censored quantity as a response. <code>DRDID</code> wants a number per unit per period.</p>
 <p>But I already have a machine for turning censored quantities into numbers. The pseudo-values are the whole trick a second time: replace each censored sojourn by its jackknife contribution to the restricted mean, and the response becomes an ordinary column that an off-the-shelf estimator will happily accept, with no knowledge on its part that the column came out of a Kaplan-Meier.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">km <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">km <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1803,7 +1839,7 @@ background-color: null;
 font-style: inherit;">1</span>, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">data =</span> d[i, ])</span>
-<span id="cb2-2">d<span class="sc" style="color: #5E5E5E;
+<span id="cb4-2">d<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>pv[i] <span class="ot" style="color: #003B4F;
 background-color: null;
@@ -1818,8 +1854,8 @@ background-color: null;
 font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"rmst"</span>))</span>
-<span id="cb2-3"></span>
-<span id="cb2-4">fit <span class="ot" style="color: #003B4F;
+<span id="cb4-3"></span>
+<span id="cb4-4">fit <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1840,7 +1876,7 @@ background-color: null;
 font-style: inherit;">dname =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"treated"</span>,</span>
-<span id="cb2-5">             <span class="at" style="color: #657422;
+<span id="cb4-5">             <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">xformla =</span> FORM, <span class="at" style="color: #657422;
 background-color: null;
@@ -1887,7 +1923,7 @@ font-style: inherit;">"imp"</span>)</span></code></pre></div></div>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/survival_map/survival_maps.html</guid>
-  <pubDate>Tue, 03 Nov 2026 06:00:00 GMT</pubDate>
+  <pubDate>Tue, 03 Nov 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Fast Julia testing with julia-daemon</title>
@@ -2252,7 +2288,7 @@ font-style: inherit;">end</span></span></code></pre></div></div>
  ]]></description>
   <category>tools</category>
   <guid>https://samanklesaria.github.io/posts/julia_daemon/release.html</guid>
-  <pubDate>Thu, 11 Jun 2026 05:00:00 GMT</pubDate>
+  <pubDate>Thu, 11 Jun 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>pytest-familywise: Controlling false positives in randomized test suites</title>
@@ -2571,7 +2607,7 @@ font-style: inherit;">lambda</span> rng: pvalue(rng.permutation(pooled)))</span>
  ]]></description>
   <category>tools</category>
   <guid>https://samanklesaria.github.io/posts/pytest_familywise/holm.html</guid>
-  <pubDate>Tue, 09 Jun 2026 05:00:00 GMT</pubDate>
+  <pubDate>Tue, 09 Jun 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Targeted Learning Basics</title>
@@ -2601,7 +2637,7 @@ font-style: inherit;">lambda</span> rng: pvalue(rng.permutation(pooled)))</span>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/targeted learning/targeted_basics.html</guid>
-  <pubDate>Fri, 05 Jun 2026 05:00:00 GMT</pubDate>
+  <pubDate>Fri, 05 Jun 2026 04:00:00 GMT</pubDate>
   <media:content url="https://tlverse.org/tlverse-handbook/img/logos/vdl-logo-transparent.svg" medium="image" type="image/svg+xml"/>
 </item>
 <item>
@@ -4978,7 +5014,7 @@ Final Value: -14.2998 at Step 199
 </section> ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/sepreformer/sepreformer.html</guid>
-  <pubDate>Mon, 25 May 2026 05:00:00 GMT</pubDate>
+  <pubDate>Mon, 25 May 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Introducing tbexport</title>
@@ -5049,7 +5085,7 @@ font-style: inherit;">uv</span> tool install .</span></code></pre></div></div>
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/tbexport/tbexport.html</guid>
-  <pubDate>Sun, 24 May 2026 05:00:00 GMT</pubDate>
+  <pubDate>Sun, 24 May 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Case Control Studies</title>
@@ -5080,7 +5116,7 @@ font-style: inherit;">uv</span> tool install .</span></code></pre></div></div>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/case_control/case control.html</guid>
-  <pubDate>Wed, 20 May 2026 05:00:00 GMT</pubDate>
+  <pubDate>Wed, 20 May 2026 04:00:00 GMT</pubDate>
   <media:content url="https://samanklesaria.github.io/posts/case_control/img.png" medium="image" type="image/png" height="71" width="144"/>
 </item>
 <item>
@@ -5319,7 +5355,7 @@ font-style: inherit;">SI</span>(N))</span></code></pre></div></div>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/nestedsurveys/NestedSurveys.html</guid>
-  <pubDate>Thu, 30 Apr 2026 05:00:00 GMT</pubDate>
+  <pubDate>Thu, 30 Apr 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>A Recursive Bayesian Model of Reputation</title>
@@ -6838,7 +6874,7 @@ font-style: inherit;">end</span>;</span></code></pre></div></div>
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/reputation/reputation.html</guid>
-  <pubDate>Tue, 31 Mar 2026 05:00:00 GMT</pubDate>
+  <pubDate>Tue, 31 Mar 2026 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>The Optimal World Play</title>
@@ -7111,7 +7147,7 @@ font-style: inherit;">:</span>entropy])</span>
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/wordle/wordle.html</guid>
-  <pubDate>Tue, 10 Feb 2026 06:00:00 GMT</pubDate>
+  <pubDate>Tue, 10 Feb 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Fitting Gaussians with Missing Observations</title>
@@ -7736,7 +7772,7 @@ font-style: inherit;">end</span></span></code></pre></div></div>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/missing_obs/missing_obs.html</guid>
-  <pubDate>Thu, 05 Feb 2026 06:00:00 GMT</pubDate>
+  <pubDate>Thu, 05 Feb 2026 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Air Quality and Congestion Pricing</title>
@@ -8487,7 +8523,7 @@ Fraser, Timothy, Yeonkyeong Gina Park, Danni Lu, Mohammad Tayarani, Haiyan Deng,
 </div></section></div> ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/congestion_pricing/Notebook.html</guid>
-  <pubDate>Fri, 19 Dec 2025 06:00:00 GMT</pubDate>
+  <pubDate>Fri, 19 Dec 2025 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>AnkiVec: Vector Search for Anki</title>
@@ -8537,7 +8573,7 @@ Fraser, Timothy, Yeonkyeong Gina Park, Danni Lu, Mohammad Tayarani, Haiyan Deng,
  ]]></description>
   <category>tools</category>
   <guid>https://samanklesaria.github.io/posts/ankivec/ankivec.html</guid>
-  <pubDate>Thu, 20 Nov 2025 06:00:00 GMT</pubDate>
+  <pubDate>Thu, 20 Nov 2025 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Classifying Ships with Gaussian Process Mixtures</title>
@@ -10002,7 +10038,7 @@ font-style: inherit;">plot_example</span>(o, kern, c_U, true_f)</span></code></p
  ]]></description>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/ships/ships.html</guid>
-  <pubDate>Wed, 19 Nov 2025 06:00:00 GMT</pubDate>
+  <pubDate>Wed, 19 Nov 2025 05:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Analyzing Coffee Yields</title>
@@ -10702,7 +10738,7 @@ Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</code></pre>
  ]]></description>
   <category>statistics</category>
   <guid>https://samanklesaria.github.io/posts/coffee/coffee.html</guid>
-  <pubDate>Sun, 19 Oct 2025 05:00:00 GMT</pubDate>
+  <pubDate>Sun, 19 Oct 2025 04:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Sizecheck: Making Tensor Code Self-Documenting with Runtime Shape Validation</title>
@@ -10815,7 +10851,7 @@ font-style: inherit;">=</span> attention(q, k, v)</span></code></pre></div></div
  ]]></description>
   <category>tools</category>
   <guid>https://samanklesaria.github.io/posts/sizecheck/sizecheck.html</guid>
-  <pubDate>Sat, 30 Aug 2025 05:00:00 GMT</pubDate>
+  <pubDate>Sat, 30 Aug 2025 04:00:00 GMT</pubDate>
   <media:content url="https://samanklesaria.github.io/posts/sizecheck/logo.png" medium="image" type="image/png" height="144" width="144"/>
 </item>
 <item>
@@ -10901,7 +10937,7 @@ font-style: inherit;">=</span> attention(q, k, v)</span></code></pre></div></div
   <category>statistics</category>
   <category>machine learning</category>
   <guid>https://samanklesaria.github.io/posts/books.html</guid>
-  <pubDate>Thu, 21 Aug 2025 05:00:00 GMT</pubDate>
+  <pubDate>Thu, 21 Aug 2025 04:00:00 GMT</pubDate>
   <media:content url="https://upload.wikimedia.org/wikipedia/commons/3/39/Noto_Emoji_v2.034_1f4da.svg" medium="image" type="image/svg+xml"/>
 </item>
 </channel>
