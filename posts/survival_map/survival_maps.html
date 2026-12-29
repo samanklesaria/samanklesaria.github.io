@@ -326,6 +326,9 @@ o_i &amp;= O + \mathrm{IF}_O(x_i)
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>FORM <span class="ot">&lt;-</span> <span class="er">~</span> language_spoken <span class="sc">+</span> applicant_age <span class="sc">+</span> <span class="fu">log</span>(requested_capacity) <span class="sc">+</span> region</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>did_fit <span class="ot">&lt;-</span> <span class="fu">drdid</span>(<span class="at">yname =</span> <span class="st">"pv"</span>, <span class="at">tname =</span> <span class="st">"post"</span>, <span class="at">idname =</span> <span class="st">"id"</span>, <span class="at">dname =</span> <span class="st">"treated"</span>,</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>             <span class="at">xformla =</span> FORM, <span class="at">data =</span> du, <span class="at">panel =</span> <span class="cn">FALSE</span>, <span class="at">estMethod =</span> <span class="st">"imp"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Running that fit once per state gives me the whole map back, shaded by what the change did instead of by how slow each state is: blue for days saved, red for days added, white for nothing much either way.</p>
+<p><img src="plots/did_graph.png" class="img-fluid" style="width:100.0%"></p>
+<p>Only one box has any real colour in it.</p>
 </section>
 <section id="handling-missingness" class="level2">
 <h2 class="anchored" data-anchor-id="handling-missingness">Handling Missingness</h2>

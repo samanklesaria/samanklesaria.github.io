@@ -1846,6 +1846,9 @@ background-color: null;
 font-style: inherit;">estMethod =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"imp"</span>)</span></code></pre></div></div>
+<p>Running that fit once per state gives me the whole map back, shaded by what the change did instead of by how slow each state is: blue for days saved, red for days added, white for nothing much either way.</p>
+<p><img src="https://samanklesaria.github.io/posts/survival_map/plots/did_graph.png" class="img-fluid" style="width:100.0%"></p>
+<p>Only one box has any real colour in it.</p>
 </section>
 <section id="handling-missingness" class="level2">
 <h2 class="anchored" data-anchor-id="handling-missingness">Handling Missingness</h2>
